@@ -1,0 +1,163 @@
+/**
+ * Transactions list with month/year filter, type filter, edit, delete, confirmation modal
+ */
+(function () {
+  const listEl = document.getElementById('transactions-list');
+  const errorEl = document.getElementById('list-error');
+  const monthSelect = document.getElementById('month-select');
+  const yearSelect = document.getElementById('year-select');
+  const typeFilter = document.getElementById('type-filter');
+  let allTransactions = [];
+
+  if (!requireAuth()) return;
+
+  document.getElementById('btn-logout').addEventListener('click', function () {
+    setToken(null);
+    window.location.href = 'login.html';
+  });
+
+  function formatMoney(n) {
+    return '₹' + Number(n).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+  }
+  function formatDate(d) {
+    return new Date(d).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+  }
+
+  function showError(msg) {
+    errorEl.textContent = msg;
+    errorEl.classList.remove('hidden');
+  }
+  function hideError() {
+    errorEl.classList.add('hidden');
+  }
+
+  function getQuery() {
+    const month = monthSelect.value;
+    const year = yearSelect.value || new Date().getFullYear();
+    const params = new URLSearchParams();
+    if (month) params.set('month', month);
+    if (year) params.set('year', year);
+    return params.toString() ? '?' + params.toString() : '';
+  }
+
+  function filterAndRender() {
+    const type = typeFilter ? typeFilter.value : '';
+    let filtered = allTransactions;
+    if (type) filtered = allTransactions.filter(t => t.type === type);
+    if (filtered.length === 0) {
+      listEl.innerHTML = '<p class="text-slate-500 py-8 text-center">No transactions in this period.</p>';
+      return;
+    }
+    renderList(filtered);
+  }
+
+  const editIcon = '<svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" /></svg>';
+  const trashIcon = '<svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>';
+
+  function renderList(transactions) {
+    listEl.innerHTML = transactions.map(t => {
+      const isExpense = t.type === 'expense';
+      const amountClass = isExpense ? 'text-red-400' : 'text-green-400';
+      const sign = isExpense ? '−' : '+';
+      const title = isExpense ? (t.category + (t.subcategory ? ' · ' + t.subcategory : '')) : (t.senderName ? 'From: ' + t.senderName : 'Income');
+      return `<div class="flex items-center justify-between p-4 bg-slate-800/50 border border-slate-700 rounded-xl hover:border-slate-600 transition-all duration-200 group" data-id="${t._id}">
+        <div class="flex-1 min-w-0">
+          <div class="font-medium text-slate-200">${title}</div>
+          <div class="text-sm text-slate-400">${formatDate(t.date)} · ${t.paymentType}</div>
+          ${t.notes ? `<div class="text-xs text-slate-500 mt-1 truncate">${t.notes}</div>` : ''}
+        </div>
+        <div class="flex items-center gap-2">
+          <span class="${amountClass} font-semibold">${sign}${formatMoney(t.amount)}</span>
+          <a href="edit-transaction.html?id=${t._id}" class="p-2 rounded-lg text-slate-400 hover:text-blue-400 hover:bg-slate-700 transition" title="Edit">${editIcon}</a>
+          <button type="button" class="delete-btn p-2 rounded-lg text-slate-400 hover:text-red-400 hover:bg-slate-700 transition" data-id="${t._id}" title="Delete">${trashIcon}</button>
+        </div>
+      </div>`;
+    }).join('');
+
+    listEl.querySelectorAll('.delete-btn').forEach(btn => {
+      btn.addEventListener('click', function (e) {
+        e.preventDefault();
+        const id = this.getAttribute('data-id');
+        openDeleteModal(id);
+      });
+    });
+  }
+
+  function openDeleteModal(id) {
+    const modal = document.getElementById('modal-delete-confirm');
+    if (!modal) return;
+    modal.dataset.deleteId = id;
+    modal.classList.remove('hidden');
+    document.body.style.overflow = 'hidden';
+  }
+
+  function closeDeleteModal() {
+    const modal = document.getElementById('modal-delete-confirm');
+    if (!modal) return;
+    modal.dataset.deleteId = '';
+    modal.classList.add('hidden');
+    document.body.style.overflow = '';
+  }
+
+  async function deleteTransaction(id) {
+    try {
+      await apiDelete('/api/transactions/' + id);
+      if (typeof showToast === 'function') showToast('success', 'Transaction deleted.');
+      closeDeleteModal();
+      loadTransactions();
+    } catch (err) {
+      showError(err.message || 'Delete failed');
+      if (typeof showToast === 'function') showToast('error', err.message);
+    }
+  }
+
+  function confirmDelete() {
+    const modal = document.getElementById('modal-delete-confirm');
+    const id = modal ? modal.dataset.deleteId : null;
+    if (id) deleteTransaction(id);
+  }
+
+  if (document.getElementById('modal-delete-confirm-btn')) {
+    document.getElementById('modal-delete-confirm-btn').addEventListener('click', confirmDelete);
+  }
+  if (document.getElementById('modal-delete-cancel')) {
+    document.getElementById('modal-delete-cancel').addEventListener('click', closeDeleteModal);
+  }
+  if (document.getElementById('modal-delete-backdrop')) {
+    document.getElementById('modal-delete-backdrop').addEventListener('click', closeDeleteModal);
+  }
+
+  async function loadTransactions() {
+    hideError();
+    if (typeof cardSkeleton === 'function') {
+      listEl.innerHTML = Array(3).fill('<div class="flex items-center gap-4 p-4 bg-slate-800/50 border border-slate-700 rounded-xl animate-pulse"><div class="h-4 bg-slate-700 rounded flex-1"></div><div class="h-4 bg-slate-600 rounded w-16"></div></div>').join('');
+    } else {
+      listEl.innerHTML = '<p class="text-slate-500">Loading…</p>';
+    }
+    try {
+      const { data } = await apiGet('/api/transactions' + getQuery());
+      allTransactions = data.transactions || [];
+      filterAndRender();
+    } catch (err) {
+      showError(err.message || 'Failed to load transactions');
+      listEl.innerHTML = '<p class="text-slate-500">Could not load data.</p>';
+    }
+  }
+
+  function fillYearSelect() {
+    const current = new Date().getFullYear();
+    for (let y = current; y >= current - 5; y--) {
+      const opt = document.createElement('option');
+      opt.value = y;
+      opt.textContent = y;
+      if (y === current) opt.selected = true;
+      yearSelect.appendChild(opt);
+    }
+  }
+
+  monthSelect.addEventListener('change', loadTransactions);
+  yearSelect.addEventListener('change', loadTransactions);
+  if (typeFilter) typeFilter.addEventListener('change', filterAndRender);
+  fillYearSelect();
+  loadTransactions();
+})();
