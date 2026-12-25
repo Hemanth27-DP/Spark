@@ -13,6 +13,8 @@ const app = require('../../app');
 const Account = require('../../models/Account');
 const Transaction = require('../../models/Transaction');
 const Category = require('../../models/Category');
+const Person = require('../../models/Person');
+const Rule = require('../../models/Rule');
 const Import = require('../../models/Import');
 const ImportRow = require('../../models/ImportRow');
 const User = require('../../models/User');
@@ -28,7 +30,7 @@ function useTestApp() {
       dbName: `spark_test_${crypto.randomBytes(6).toString('hex')}`,
       serverSelectionTimeoutMS: 5000
     });
-    await Promise.all([Account.init(), Transaction.init(), Import.init(), ImportRow.init(), Category.init(), User.init(), PendingSignup.init()]);
+    await Promise.all([Account.init(), Transaction.init(), Import.init(), ImportRow.init(), Category.init(), Person.init(), Rule.init(), User.init(), PendingSignup.init()]);
     server = await new Promise((resolve) => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });
     base = `http://127.0.0.1:${server.address().port}`;
   });

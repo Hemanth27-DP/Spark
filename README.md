@@ -43,7 +43,10 @@ Upload a PDF, Excel or CSV statement, a payment screenshot, or a scanned stateme
 2. **Check.** Where the statement prints a running balance, each amount is checked against it.
 3. **Ask.** Spark asks about anything unclear: a missing amount, 05/11 that could be November or May, a possible duplicate, ATM cash, refunds, card bills. It never fills a gap itself.
 4. **Name.** "Who and what" groups payments to the same UPI ID or exact name, so one answer covers all of them. Without an answer, spending is saved under Needs Review.
+   Tick "Remember this for next time" and Spark suggests the same name and category on the next import.
 5. **Approve.** Nothing counts until you save it. Each transaction keeps the date it happened; the upload date is stored separately.
+
+**Memory** (the People & Rules page) holds only what you confirmed and asked to be remembered, and only for you. A person is recognised by UPI ID. The same name with a new UPI ID is always asked about, never joined automatically. Suggestions carry a "Remembered" label and still need saving. The bank's own words stay visible next to them. You can correct, join or forget people, and forgetting one does not touch your transactions. Regular payments are worked out from saved records each time, not stored.
 
 **Pictures** (JPG, PNG, WebP) are read by [Tesseract](https://github.com/naptha/tesseract.js) on your own server, with its language data installed by `npm install`. It does not know the ₹ sign and reads ₹850 as 3850, so Spark finds the sign by its shape, reads the digits again without it, and compares their number with what is drawn. If the two disagree, you type the amount. Every amount and date from a picture needs your confirmation. A date without a year, or "Yesterday", is asked.
 
@@ -56,7 +59,15 @@ Files and their passwords are used once in memory. They are not written to disk,
 ### Prerequisites
 
 - Node.js 22.13 or newer (the PDF reader needs it; check with `node --version`)
-- MongoDB (local or Atlas)
+- A MongoDB database. If you have none yet, pick one:
+
+| Choice | What to do | Good to know |
+|---|---|---|
+| **MongoDB Atlas** (online, has a free size) | [Create a cluster](https://www.mongodb.com/docs/atlas/getting-started/), add a database user, allow only your own IP address, and copy the connection string into `MONGODB_URI` | Nothing to install. Your data is stored on MongoDB's servers |
+| **Docker** | `docker run -d --name spark-mongo --restart unless-stopped -p 127.0.0.1:27017:27017 -v spark-data:/data/db mongo:7` | Your data stays on your computer. The default `MONGODB_URI` works |
+| **Installed** | Follow the [installation guide](https://www.mongodb.com/docs/manual/installation/) for your system | Same as Docker |
+
+A new database needs no preparation: Spark creates what it needs at the first start. The upgrade steps further down are only for people who already used an older version.
 
 ### Backend
 
@@ -125,7 +136,7 @@ At startup Spark prints `Email is ready`, or says what is wrong. On a live site,
 
 ### Upgrading from the version without a ledger
 
-The server refuses to start until old data is converted. Stop Spark, then:
+Skip this with a new, empty database. Otherwise the server refuses to start until old data is converted. `mongodump` is part of the [MongoDB Database Tools](https://www.mongodb.com/docs/database-tools/installation/). Stop Spark, then:
 
 ```bash
 mongodump --uri="<your MONGODB_URI>" --out=spark-backup   # 1. back up
@@ -171,6 +182,8 @@ See **backend/API.md** for full endpoint list (auth, profile, transactions, dash
 - **PendingSignup:** a sign-up waiting for its emailed code. MongoDB deletes it after 24 hours.
 - **Account:** name, type, opening balance. Every user starts with Cash and Bank.
 - **Transaction:** kind, amount in paise, date, account, category, subcategory, person or merchant, notes, source, history
+- **Person:** a person or shop you named, their UPI IDs and usual categories
+- **Rule:** "when the description contains AIRTEL, it is Housing & Utilities"
 - **Category:** a category or subcategory you added
 - **Import:** one uploaded file: name, account, what was found. Not the file itself.
 - **ImportRow:** one transaction waiting for approval, with the values read and your corrections

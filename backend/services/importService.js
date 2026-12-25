@@ -14,6 +14,7 @@ const { findMatches, findRepeats } = require('./duplicateService');
 const { questionsFor, statusFor } = require('./importQuestions');
 const accountService = require('./accountService');
 const transactionService = require('./transactionService');
+const memoryService = require('./memoryService');
 const { checkCategory, getTree } = require('./categoryService');
 const { categoryTypeOf } = require('../config/categories');
 const { AppError } = require('../utils/errors');
@@ -68,6 +69,7 @@ async function assess(userId, account, rows) {
   const accounts = await Account.find({ userId }).select('name').lean();
   const matches = await findMatches(userId, account, accounts, rows);
   const repeats = findRepeats(rows);
+  await memoryService.check(userId, rows);
   for (const row of rows) {
     row.match = matches.get(String(row._id)) || repeats.get(String(row._id)) || null;
     row.status = statusFor(row);
@@ -91,6 +93,7 @@ async function create(userId, { accountId, file, text, password }) {
   const rows = found.transactions.map((t, i) => toRow(t, {
     _id: new mongoose.Types.ObjectId(), userId, importId, rowNumber: i + 1, fingerprint: prints[i]
   }));
+  await memoryService.recall(userId, rows);
   await assess(userId, account, rows);
 
   // The rows go in first, so an import that is visible is always complete
@@ -143,7 +146,7 @@ async function get(userId, id) {
  * Applies the same change to one or more rows. Answering a question by entering a
  * value also confirms it.
  */
-async function changeRows(userId, id, { rowIds, change = {}, confirm = [], skip }) {
+async function changeRows(userId, id, { rowIds, change = {}, confirm = [], skip, remember, personId }) {
   const session = await findImport(userId, id);
   const account = await Account.findOne({ _id: session.accountId, userId });
   if (change.otherAccountId) {
@@ -156,6 +159,8 @@ async function changeRows(userId, id, { rowIds, change = {}, confirm = [], skip 
   if (rows.length !== new Set(rowIds.map(String)).size) throw new AppError(409, 'Some of these transactions were already saved. Reload the page.');
 
   const tree = await getTree(userId);
+  const person = personId ? (await memoryService.loadPeople(userId)).byId.get(personId) : null;
+  if (personId && !person) throw new AppError(404, 'Person not found');
   const answered = [
     ...confirm,
     ...(change.kind ? ['kind'] : []),
@@ -164,7 +169,11 @@ async function changeRows(userId, id, { rowIds, change = {}, confirm = [], skip 
   ];
   for (const row of rows) {
     const typeBefore = categoryTypeOf({ kind: row.fields.kind, direction: row.fields.side });
+    // A different name means a different person
+    if (change.counterparty !== undefined && change.counterparty !== row.fields.counterparty) row.fields.personId = undefined;
     Object.assign(row.fields, change);
+    if (person) memoryService.applyPerson(row, person);
+    if (remember !== undefined) row.remember = remember;
     // The kind and the side must agree: a refund always comes in, spending always goes out
     const expected = KINDS[row.fields.kind].direction;
     if (row.fields.side && expected !== 'move' && expected && expected !== row.fields.side) {
@@ -190,7 +199,7 @@ async function storeRows(rows) {
   const result = await ImportRow.bulkWrite(rows.map((row) => ({
     updateOne: {
       filter: { _id: row._id, userId: row.userId, revision: row.revision, status: { $nin: ['saving', 'saved'] } },
-      update: { $set: { fields: row.fields, confirmed: row.confirmed, match: row.match, status: row.status }, $inc: { revision: 1 } }
+      update: { $set: { fields: row.fields, confirmed: row.confirmed, match: row.match, status: row.status, remember: row.remember, personMatch: row.personMatch }, $inc: { revision: 1 } }
     }
   })));
   if (result.matchedCount !== rows.length) throw new AppError(409, 'This import was just changed elsewhere. Reload the page.');
@@ -223,7 +232,7 @@ async function lastStatementRow(session) {
 }
 
 function toTransaction(row, session) {
-  const { side, otherAccountId, transactionTime, paymentMethod, linkedTransactionId, ...fields } = row.fields;
+  const { side, otherAccountId, transactionTime, paymentMethod, linkedTransactionId, personId, ...fields } = row.fields;
   const move = KINDS[fields.kind].direction === 'move';
   const incomingMove = move && side === 'in';
   return {
@@ -237,6 +246,7 @@ function toTransaction(row, session) {
     ...(transactionTime && { transactionTime }),
     ...(paymentMethod && { paymentMethod }),
     ...(linkedTransactionId && { linkedTransactionId }),
+    ...(personId && { personId }),
     source: 'import',
     importId: session._id,
     importedAt: session.createdAt,
@@ -281,10 +291,20 @@ async function save(userId, id, rowIds) {
   const interrupted = await ImportRow.find({ userId, importId: session._id, status: 'saving' }).lean();
   const wanted = await ImportRow.find({ userId, importId: session._id, status: 'ready', ...(rowIds && { _id: { $in: rowIds } }) }).lean();
 
-  // Something may have been saved since the user last looked, so check for duplicates once more
-  const before = wanted.map((row) => JSON.stringify(row.match));
+  // Something may have been saved since the user last looked, so check once more
+  const snapshot = (row) => JSON.stringify([row.match, row.personMatch, row.fields.personId]);
+  const before = wanted.map(snapshot);
   await assess(userId, account, wanted);
-  await storeRows(wanted.filter((row, i) => JSON.stringify(row.match) !== before[i]));
+  const people = new Set();
+  for (const row of wanted) {
+    if (row.status !== 'ready' || !row.remember) continue;
+    // Two different UPI IDs given the same new name in one import: the second one is asked about
+    if (people.has(memoryService.clean(row.fields.counterparty))) await assess(userId, account, [row]);
+    if (row.status !== 'ready') continue;
+    row.fields.personId = await memoryService.learn(userId, row);
+    people.add(memoryService.clean(row.fields.counterparty));
+  }
+  await storeRows(wanted.filter((row, i) => snapshot(row) !== before[i]));
 
   let saved = 0;
   const queue = [...interrupted, ...wanted.filter((row) => row.status === 'ready')];

@@ -54,7 +54,11 @@ function parseChange(body = {}) {
     Object.assign(change, READERS[name](value));
   }
   const confirm = Array.isArray(body.confirm) ? body.confirm.filter((c) => typeof c === 'string' && c.length <= 60).slice(0, 10) : [];
-  return { rowIds: parseRowIds(body.rowIds), change, confirm, skip: body.skip === true };
+  return {
+    rowIds: parseRowIds(body.rowIds), change, confirm, skip: body.skip === true,
+    ...(typeof body.remember === 'boolean' && { remember: body.remember }),
+    ...(body.personId && { personId: parseId(body.personId, 'Unknown person') })
+  };
 }
 
 module.exports = { parseUpload, parseChange, parseRowIds };

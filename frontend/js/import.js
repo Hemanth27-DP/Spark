@@ -290,6 +290,8 @@
 
   const cashAccount = () => state.accounts.find((a) => a.type === 'cash' && a._id !== state.import.accountId);
 
+  const alike = (row, code) => openRows().filter((r) => r.upiId === row.upiId && r.counterparty === row.counterparty && r.questions.some((q) => q.code === code)).map((r) => r._id);
+
   const actions = {
     'new-import': () => showUpload(),
     'add-account': async (el, row) => {
@@ -311,6 +313,9 @@
       if (!value) throw new Error('Fill in the answer first');
       return send([row._id], { change: { [{ otherAccount: 'otherAccountId', person: 'counterparty' }[el.dataset.code] || el.dataset.code]: value } });
     },
+    // One answer covers every payment through the same UPI ID in this file
+    'same-person': (el, row) => send(alike(row, el.dataset.code), { personId: el.dataset.person, remember: true }),
+    'other-person': (el, row) => send(alike(row, el.dataset.code), { confirm: [el.dataset.code] }),
     'suggested-kind': (el, row) => {
       const cash = el.dataset.cash && cashAccount();
       return send([row._id], { change: { kind: el.dataset.kind, ...(cash && { otherAccountId: cash._id, counterparty: '' }) } });
@@ -375,20 +380,21 @@
       const values = readForm(e.target);
       run(async () => {
         if (!values.category) throw new Error('Choose what it was for');
-        await send(group.rows.map((r) => r._id), { change: values });
+        const { remember, ...change } = values;
+        await send(group.rows.map((r) => r._id), { change, remember: Boolean(remember) });
       });
       return;
     }
     if (e.target.dataset.form !== 'row') return;
     e.preventDefault();
     const row = rowOf(e.target);
-    const values = readForm(e.target);
+    const { remember, ...values } = readForm(e.target);
     run(async () => {
       if (!values.amount) delete values.amount;
       if (!values.date) delete values.date;
       if (!values.otherAccountId) delete values.otherAccountId;
       state.editing = null;
-      try { await send([row._id], { change: values }); } catch (err) { state.editing = row._id; throw err; }
+      try { await send([row._id], { change: values, remember: Boolean(remember) }); } catch (err) { state.editing = row._id; throw err; }
     });
   });
 
