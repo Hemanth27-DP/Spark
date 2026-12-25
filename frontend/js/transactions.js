@@ -16,13 +16,6 @@
     window.location.href = 'login.html';
   });
 
-  function formatMoney(n) {
-    return '₹' + Number(n).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
-  }
-  function formatDate(d) {
-    return new Date(d).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' });
-  }
-
   function showError(msg) {
     errorEl.textContent = msg;
     errorEl.classList.remove('hidden');
@@ -58,13 +51,19 @@
     listEl.innerHTML = transactions.map(t => {
       const isExpense = t.direction === 'out';
       const isAdjustment = t.type === 'adjustment';
-      const amountClass = isExpense ? 'text-red-400' : 'text-green-400';
-      const sign = isExpense ? '−' : '+';
-      const title = isAdjustment ? 'Balance adjustment' : isExpense ? ((t.category || 'Uncategorized') + (t.subcategory ? ' · ' + t.subcategory : '')) : (t.senderName ? 'From: ' + t.senderName : 'Income');
+      const isMove = t.direction === 'move';
+      const amountClass = isMove ? 'text-slate-300' : isExpense ? 'text-red-400' : 'text-green-400';
+      const sign = isMove ? '' : isExpense ? '−' : '+';
+      const category = (t.category || 'Needs Review') + (t.subcategory ? ' · ' + t.subcategory : '');
+      const title = isMove ? t.accountName + ' → ' + t.toAccountName
+        : t.type === 'expense' ? category
+        : t.type === 'income' ? (t.senderName ? 'From: ' + t.senderName : 'Income')
+        : KIND_LABELS[t.type];
+      const details = [formatDate(t.date), t.accountName, t.type !== 'income' && t.counterparty, isMove && KIND_LABELS[t.type], t.source === 'import' && 'imported'].filter(Boolean).join(' · ');
       return `<div class="flex items-center justify-between p-4 bg-slate-800/50 border border-slate-700 rounded-xl hover:border-slate-600 transition-all duration-200 group" data-id="${t._id}">
         <div class="flex-1 min-w-0">
           <div class="font-medium text-slate-200">${escapeHtml(title)}</div>
-          <div class="text-sm text-slate-400">${formatDate(t.date)} · ${escapeHtml(t.paymentType)}</div>
+          <div class="text-sm text-slate-400">${escapeHtml(details)}</div>
           ${t.notes ? `<div class="text-xs text-slate-500 mt-1 truncate">${escapeHtml(t.notes)}</div>` : ''}
         </div>
         <div class="flex items-center gap-2">
@@ -145,13 +144,17 @@
     }
   }
 
+  // Accepts ?month=11&year=2025, so other pages can link to a period
   function fillYearSelect() {
+    const params = new URLSearchParams(window.location.search);
     const current = new Date().getFullYear();
-    for (let y = current; y >= current - 5; y--) {
+    const wanted = Number(params.get('year')) || current;
+    if (params.get('month')) monthSelect.value = params.get('month');
+    for (let y = Math.max(current, wanted); y >= Math.min(current - 10, wanted); y--) {
       const opt = document.createElement('option');
       opt.value = y;
       opt.textContent = y;
-      if (y === current) opt.selected = true;
+      if (y === wanted) opt.selected = true;
       yearSelect.appendChild(opt);
     }
   }

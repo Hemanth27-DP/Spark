@@ -5,6 +5,8 @@ const User = require('../models/User');
 const Account = require('../models/Account');
 const Transaction = require('../models/Transaction');
 const LegacyTransaction = require('../models/LegacyTransaction');
+const Import = require('../models/Import');
+const ImportRow = require('../models/ImportRow');
 const { getCashAndBank } = require('./accountService');
 const { toRupees } = require('../utils/money');
 
@@ -23,6 +25,8 @@ async function presentUser(user) {
 
 // The user goes last, so if anything fails they can still sign in and try again
 async function deleteUser(userId) {
+  await ImportRow.deleteMany({ userId });
+  await Import.deleteMany({ userId });
   await Transaction.deleteMany({ userId });
   await LegacyTransaction.deleteMany({ userId });
   await Account.deleteMany({ userId });

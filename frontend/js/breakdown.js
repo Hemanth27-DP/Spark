@@ -6,7 +6,7 @@
   const errorEl = document.getElementById('breakdown-error');
   const monthSelect = document.getElementById('month-select');
   const yearSelect = document.getElementById('year-select');
-  const categories = ['Groceries', 'Petrol', 'Merchant', 'People', 'Other'];
+  const categories = ['Groceries', 'Petrol', 'Merchant', 'People', 'Other', 'Needs Review'];
 
   if (!requireAuth()) return;
 
@@ -136,7 +136,7 @@
     const current = new Date().getFullYear();
     const params = new URLSearchParams(window.location.search);
     const urlYear = params.get('year');
-    for (let y = current; y >= current - 5; y--) {
+    for (let y = current; y >= current - 10; y--) {
       const opt = document.createElement('option');
       opt.value = y;
       opt.textContent = y;

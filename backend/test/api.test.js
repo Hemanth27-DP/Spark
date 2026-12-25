@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { useTestApp, request, newUser, PASSWORD } = require('./helpers/testApp');
+const { useTestApp, baseUrl, request, newUser, PASSWORD } = require('./helpers/testApp');
 const Transaction = require('../models/Transaction');
 
 useTestApp();
@@ -162,4 +162,18 @@ test('profile shows computed balances, and deleting an account removes only its 
   assert.equal((await a.call('DELETE', '/api/profile')).status, 200);
   assert.equal(await Transaction.countDocuments({ userId: a.id }), 0);
   assert.equal((await b.dashboard()).cashBalance, 70);
+});
+
+test('other websites cannot read answers, and nothing is kept in a cache', async () => {
+  const res = await fetch(baseUrl() + '/api/dashboard', { headers: { Origin: 'https://other.example' } });
+  assert.equal(res.status, 401);
+  assert.equal(res.headers.get('access-control-allow-origin'), null);
+  assert.equal(res.headers.get('cache-control'), 'no-store');
+});
+
+test('guessing passwords is stopped after 20 wrong tries', async () => {
+  const email = 'nobody@example.test';
+  const tries = [];
+  for (let i = 0; i < 21; i++) tries.push((await request('POST', '/api/auth/login', { email, password: 'wrong' + i })).status);
+  assert.deepEqual([tries[0], tries.at(-1)], [401, 429]); // earlier tests may have used a few tries
 });

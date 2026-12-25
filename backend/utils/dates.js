@@ -34,6 +34,13 @@ function dateTimeIn(moment, timeZone = DEFAULT_TIME_ZONE) {
 
 const today = (timeZone) => dateTimeIn(new Date(), timeZone).date;
 
+const toUtc = (date) => Date.parse(`${date}T00:00:00Z`);
+const addDays = (date, days) => new Date(toUtc(date) + days * 86_400_000).toISOString().slice(0, 10);
+const daysBetween = (a, b) => Math.abs(toUtc(a) - toUtc(b)) / 86_400_000;
+
+// '2025-11-15' -> '15 Nov 2025'
+const readableDate = (date) => new Date(toUtc(date)).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+
 /**
  * Turns ?month=11&year=2025 into { from: '2025-11-01', before: '2025-12-01' }.
  * Year alone covers the whole year; neither means all time (null).
@@ -52,4 +59,4 @@ function parsePeriod({ month, year } = {}) {
   return { from: `${y}-${pad(m)}-01`, before: m === 12 ? `${y + 1}-01-01` : `${y}-${pad(m + 1)}-01` };
 }
 
-module.exports = { DEFAULT_TIME_ZONE, isCalendarDate, parseCalendarDate, dateTimeIn, today, parsePeriod };
+module.exports = { DEFAULT_TIME_ZONE, isCalendarDate, parseCalendarDate, dateTimeIn, today, addDays, daysBetween, readableDate, parsePeriod };

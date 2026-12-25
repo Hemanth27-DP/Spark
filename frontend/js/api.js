@@ -1,7 +1,8 @@
 /**
  * API helper - base URL, auth token, fetch wrappers for backend
  */
-const API_BASE = 'http://localhost:5000';
+// Always the server that sent this page. Other addresses are not allowed to call it.
+const API_BASE = window.location.origin;
 const TOKEN_KEY = 'expense_tracker_token';
 
 function getToken() {
@@ -56,6 +57,14 @@ async function apiDelete(path) {
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.message || 'Request failed');
+  return data;
+}
+
+// Sends a file. The browser sets the content type itself, so it must not be set here.
+async function apiUpload(path, formData) {
+  const res = await fetch(`${API_BASE}${path}`, { method: 'POST', headers: { Authorization: 'Bearer ' + getToken() }, body: formData });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw Object.assign(new Error(data.message || 'Upload failed'), { code: data.code });
   return data;
 }
 

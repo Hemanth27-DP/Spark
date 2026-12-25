@@ -5,3 +5,19 @@
 
 # Installed libraries: recreate with npm install
 node_modules/
+
+# Statements, pictures and backups hold private data: never commit
+*.pdf
+*.xls
+*.xlsx
+*.csv
+*.tsv
+*.png
+*.jpg
+*.jpeg
+*.webp
+uploads/
+spark-backup/
+dump/
+# Made-up files for the tests
+!backend/test/fixtures/**

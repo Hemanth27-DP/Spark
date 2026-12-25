@@ -8,10 +8,13 @@ const { parsePeriod } = require('../utils/dates');
 const { toRupees } = require('../utils/money');
 const { AppError, asyncHandler } = require('../utils/errors');
 
+// Imported spending that has no category yet. It is counted, and shown until the user names it.
+const NEEDS_REVIEW = 'Needs Review';
+
 async function categorySummary(userId, period) {
   const summary = Object.fromEntries(CATEGORIES.map((name) => [name, 0]));
   for (const { _id, total } of await reportService.getSpendingByCategory(userId, period)) {
-    summary[_id || 'Uncategorized'] = toRupees(total);
+    summary[_id || NEEDS_REVIEW] = toRupees(total);
   }
   return summary;
 }
@@ -45,10 +48,10 @@ const getCategorySummary = asyncHandler(async (req, res) => {
 
 const getBreakdown = asyncHandler(async (req, res) => {
   const { category } = req.params;
-  if (!CATEGORIES.includes(category)) throw new AppError(400, 'Invalid category');
+  if (category !== NEEDS_REVIEW && !CATEGORIES.includes(category)) throw new AppError(400, 'Invalid category');
 
   const accounts = await getDefaultAccounts(req.userId);
-  const groups = await reportService.getCategoryBreakdown(req.userId, category, parsePeriod(req.query));
+  const groups = await reportService.getCategoryBreakdown(req.userId, category === NEEDS_REVIEW ? '' : category, parsePeriod(req.query));
   const paise = { cash: 0, bank: 0 };
   const subcategories = { cash: [], bank: [] };
   for (const { _id, total } of groups) {
