@@ -3,11 +3,11 @@
  */
 (function () {
   if (!requireAuth()) return;
-  const { rowCard, button, option, FIELD, YES, PLAIN, CATEGORIES } = ImportReview;
+  const { rowCard, button, option, groupByPerson, groupCard, FIELD, YES, PLAIN } = ImportReview;
   const view = document.getElementById('import-view');
   const errorBox = document.getElementById('import-error');
   const PAGE_SIZE = 50;
-  const TABS = { needs_review: 'Needs your answer', ready: 'Ready', skipped: 'Skipped', saved: 'Saved' };
+  const TABS = { needs_review: 'Needs your answer', people: 'Who and what', ready: 'Ready', skipped: 'Skipped', saved: 'Saved' };
   let state = { accounts: [], import: null, rows: [], selected: new Set(), editing: null, tab: null, shown: PAGE_SIZE, justSaved: 0 };
   let file = null;
 
@@ -39,15 +39,15 @@
   async function showUpload() {
     history.replaceState(null, '', 'import.html');
     file = null;
-    const [accounts, imports] = await Promise.all([apiGet('/api/accounts'), apiGet('/api/imports')]);
+    const [accounts, imports] = await Promise.all([apiGet('/api/accounts'), apiGet('/api/imports'), Categories.load()]);
     state.accounts = accounts.data.accounts;
     const bank = state.accounts.find((a) => a.type !== 'cash');
     view.innerHTML = `
       <form id="upload-form" class="p-5 bg-slate-800/50 border border-slate-700 rounded-xl space-y-4">
         <label id="drop" class="block p-6 border-2 border-dashed border-slate-600 rounded-xl text-center cursor-pointer hover:border-blue-500 focus-within:border-blue-500">
           <span class="block font-medium text-white" id="file-name">Choose a file or drop it here</span>
-          <span class="block text-sm text-slate-400 mt-1">PDF, Excel or CSV, up to 10 MB</span>
-          <input type="file" id="file" class="sr-only" accept=".pdf,.xlsx,.xls,.csv,.txt">
+          <span class="block text-sm text-slate-400 mt-1">PDF, Excel, CSV, or a payment screenshot, up to 10 MB</span>
+          <input type="file" id="file" class="sr-only" accept=".pdf,.xlsx,.xls,.csv,.txt,image/png,image/jpeg,image/webp">
         </label>
         <details>
           <summary class="text-sm text-blue-400 cursor-pointer">Or paste text, such as a bank SMS</summary>
@@ -111,6 +111,8 @@
       const { data } = await apiUpload('/api/imports', form);
       state.tab = null;
       state.selected.clear();
+      if (pictureUrl) URL.revokeObjectURL(pictureUrl);
+      pictureUrl = file && data.import.source === 'image' ? URL.createObjectURL(file) : null;
       apply(data);
     } catch (err) {
       if (err.code === 'PASSWORD_NEEDED' || err.code === 'WRONG_PASSWORD') {
@@ -125,11 +127,15 @@
 
   // ---------- Step 2: review ----------
 
+  const openRows = () => state.rows.filter((r) => r.status === 'needs_review' || r.status === 'ready');
+
   function apply(data) {
     state = { ...state, import: data.import, rows: data.rows, balance: data.balance, earlierUpload: data.earlierUpload, justSaved: data.saved || 0 };
     const open = new Set(state.rows.filter((r) => r.status === 'needs_review' || r.status === 'ready').map((r) => r._id));
     state.selected = new Set([...state.selected].filter((id) => open.has(id)));
     const counts = state.import.counts;
+    // Shown next to the others, though these rows are also counted under their own status
+    counts.people = groupByPerson(openRows()).length;
     if (!state.tab || (state.tab !== 'saved' && !counts[state.tab])) state.tab = ['needs_review', 'ready', 'saved', 'skipped'].find((t) => counts[t]) || 'saved';
     history.replaceState(null, '', 'import.html?id=' + state.import._id);
     draw();
@@ -142,7 +148,7 @@
     view.innerHTML = `
       <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
         <div class="min-w-0"><h3 class="font-medium text-white break-words">${escapeHtml(item.fileName)}</h3>
-          <p class="text-sm text-slate-400">${item.detected} transactions found · ${escapeHtml(item.accountName)}</p></div>
+          <p class="text-sm text-slate-400">${item.detected} ${item.detected === 1 ? 'transaction' : 'transactions'} found · ${escapeHtml(item.accountName)}</p></div>
         ${button(PLAIN, 'new-import', 'Import another')}
       </div>
       ${state.earlierUpload && !item.counts.saved ? note(`You uploaded this same file on ${new Date(state.earlierUpload.uploadedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}. Repeated transactions are marked below.`) : ''}
@@ -151,7 +157,9 @@
       <div class="flex flex-wrap gap-2 mb-4" role="tablist">${Object.entries(TABS).filter(([key]) => item.counts[key]).map(([key, label]) =>
         `<button type="button" role="tab" aria-selected="${key === state.tab}" data-action="tab" data-tab="${key}" class="px-3 py-1.5 rounded-full text-sm ${key === state.tab ? 'bg-blue-600 text-white' : 'bg-slate-800 text-slate-300'}">${label} (${item.counts[key]})</button>`).join('')}</div>
       ${bulkBar(listed)}
-      <div class="space-y-3">${listed.slice(0, state.shown).map((r) => rowCard(r, state)).join('')}</div>
+      ${picture()}
+      ${state.tab === 'people' ? '<p class="text-sm text-slate-400 mb-3">Optional. Without an answer, spending is saved under Needs Review and you can name it later.</p>' : ''}
+      <div class="space-y-3">${state.tab === 'people' ? groupByPerson(openRows()).slice(0, state.shown).map(groupCard).join('') : listed.slice(0, state.shown).map((r) => rowCard(r, state)).join('')}</div>
       ${listed.length > state.shown ? `<div class="mt-3 text-center">${button(PLAIN, 'more', `Show more (${listed.length - state.shown} left)`)}</div>` : ''}
       ${notUnderstood(item)}
       ${ready ? `<div class="sticky bottom-0 mt-4 py-3 bg-slate-950 border-t border-slate-700">
@@ -159,6 +167,11 @@
       ${item.counts.needs_review + ready ? `<div class="mt-4 text-center">${button('text-sm text-slate-400 hover:text-red-300 underline', 'discard', 'Throw away what is not saved')}</div>` : ''}`;
     if (state.editing) loadOriginals();
   }
+
+  // The picture is shown straight from this device, so the answers can be compared with it
+  let pictureUrl = null;
+  const picture = () => (pictureUrl && state.import.source === 'image' && openRows().length
+    ? `<details open class="mb-4"><summary class="text-sm text-slate-400 cursor-pointer">Your picture</summary><img src="${pictureUrl}" alt="The picture you uploaded" class="mt-2 max-h-96 rounded-lg border border-slate-700"></details>` : '');
 
   const note = (text) => `<div class="mb-4 p-3 rounded-lg bg-slate-800 border border-slate-600 text-sm text-slate-200">${escapeHtml(text)}</div>`;
 
@@ -174,8 +187,15 @@
     return `<div class="mb-3 flex flex-wrap items-center gap-2 text-sm text-slate-300">
       <label class="flex items-center gap-2"><input type="checkbox" data-select-all class="h-4 w-4" ${count && listed.every((r) => state.selected.has(r._id)) ? 'checked' : ''}> Select all</label>
       ${count ? `<span>${count} selected</span>
-        <select id="bulk-category" aria-label="Category for the selected transactions" class="${FIELD} !w-40">${option('', 'Set category…', true)}${CATEGORIES.map((c) => option(c, c)).join('')}</select>
+        ${bulkType(listed) ? `<select id="bulk-category" aria-label="Category for the selected transactions" class="${FIELD} !w-44">${Categories.options(bulkType(listed), '', 'Set category…')}</select>` : ''}
+        ${listed.some((r) => state.selected.has(r._id) && r.questions.some((q) => q.code === 'picture')) ? button(PLAIN, 'bulk-correct', 'These are correct') : ''}
         ${button(PLAIN, 'bulk-skip', 'Skip selected')}` : ''}</div>`;
+  }
+
+  // One category can be set for several rows only if they share a list: all spending or all income
+  function bulkType(listed) {
+    const types = new Set(listed.filter((r) => state.selected.has(r._id)).map((r) => Categories.typeOf(r.kind, r.side)));
+    return types.size === 1 ? [...types][0] : null;
   }
 
   function notUnderstood(item) {
@@ -236,7 +256,7 @@
   function confirmSave(rows) {
     const sum = (side) => rows.filter((r) => r.side === side && !['transfer', 'credit_card_payment'].includes(r.kind)).reduce((t, r) => t + Math.round(r.amount * 100), 0) / 100;
     const dates = rows.map((r) => r.date).sort();
-    const unnamed = rows.filter((r) => r.kind === 'expense' && !r.category).length;
+    const unnamed = rows.filter((r) => ['expense', 'refund'].includes(r.kind) && !r.category).length;
     const line = (label, value) => `<div class="flex justify-between gap-4 py-1"><dt class="text-slate-400">${label}</dt><dd class="text-right">${value}</dd></div>`;
     return dialog(`<form><h3 class="text-lg font-semibold mb-3">Save ${rows.length} ${rows.length === 1 ? 'transaction' : 'transactions'}?</h3><dl class="text-sm">
       ${line('Dates', formatDate(dates[0]) + (dates.at(-1) !== dates[0] ? ' to ' + formatDate(dates.at(-1)) : ''))}
@@ -289,7 +309,7 @@
     enter: (el, row) => {
       const value = view.querySelector(`[data-row="${row._id}"] [data-answer="${el.dataset.code}"]`).value;
       if (!value) throw new Error('Fill in the answer first');
-      return send([row._id], { change: { [el.dataset.code === 'otherAccount' ? 'otherAccountId' : el.dataset.code]: value } });
+      return send([row._id], { change: { [{ otherAccount: 'otherAccountId', person: 'counterparty' }[el.dataset.code] || el.dataset.code]: value } });
     },
     'suggested-kind': (el, row) => {
       const cash = el.dataset.cash && cashAccount();
@@ -299,6 +319,7 @@
     unskip: (el, row) => send([row._id], {}),
     join: async (el, row) => apply((await apiPost(`/api/imports/${state.import._id}/rows/${row._id}/join-transfer`, {})).data),
     'bulk-skip': () => send([...state.selected], { skip: true }),
+    'bulk-correct': () => send([...state.selected], { confirm: ['picture'] }),
     'save-one': (el, row) => save([row]),
     'save-all': () => save(state.rows.filter((r) => r.status === 'ready')),
     'date-order': async (el) => apply((await apiPut(`/api/imports/${state.import._id}/date-order`, { order: el.dataset.order })).data),
@@ -328,12 +349,19 @@
       draw();
     } else if (e.target.id === 'bulk-category' && e.target.value) {
       run(() => send([...state.selected], { change: { category: e.target.value } }));
+    } else if (e.target.dataset.list) {
+      Categories.fillSubcategories(document.getElementById(e.target.dataset.list), e.target.dataset.type, e.target.value);
+    } else if (e.target.name === 'category') {
+      const row = rowOf(e.target);
+      Categories.fillSubcategories(document.getElementById('row-subcategories'), Categories.typeOf(row.kind, row.side), e.target.value);
     } else if (e.target.name === 'kind') {
       // The form shows different fields for each kind, so keep what was typed and redraw
       const row = rowOf(e.target);
+      const typeBefore = Categories.typeOf(row.kind, row.side);
       const typed = readForm(e.target.form);
       const side = { income: 'in', refund: 'in', interest: 'in', expense: 'out', investment: 'out', loan_payment: 'out' }[typed.kind] || row.side;
       Object.assign(row, typed, { side });
+      if (Categories.typeOf(row.kind, side) !== typeBefore) row.category = row.subcategory = '';
       draw();
     }
   });
@@ -341,6 +369,16 @@
   const readForm = (form) => Object.fromEntries(new FormData(form));
 
   view.addEventListener('submit', (e) => {
+    if (e.target.dataset.form === 'group') {
+      e.preventDefault();
+      const group = groupByPerson(openRows()).find((g) => g.key === e.target.dataset.key);
+      const values = readForm(e.target);
+      run(async () => {
+        if (!values.category) throw new Error('Choose what it was for');
+        await send(group.rows.map((r) => r._id), { change: values });
+      });
+      return;
+    }
     if (e.target.dataset.form !== 'row') return;
     e.preventDefault();
     const row = rowOf(e.target);
@@ -368,7 +406,8 @@
   run(async () => {
     const id = new URLSearchParams(window.location.search).get('id');
     if (!id) return showUpload();
-    state.accounts = (await apiGet('/api/accounts')).data.accounts;
+    const [accounts] = await Promise.all([apiGet('/api/accounts'), Categories.load()]);
+    state.accounts = accounts.data.accounts;
     apply((await apiGet('/api/imports/' + encodeURIComponent(id))).data);
   });
 })();

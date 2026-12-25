@@ -10,6 +10,7 @@ const transactionRoutes = require('./routes/transactionRoutes');
 const dashboardRoutes = require('./routes/dashboardRoutes');
 const accountRoutes = require('./routes/accountRoutes');
 const importRoutes = require('./routes/importRoutes');
+const categoryRoutes = require('./routes/categoryRoutes');
 const errorHandler = require('./middleware/errorHandler');
 
 const app = express();
@@ -37,6 +38,7 @@ app.use('/api', transactionRoutes);
 app.use('/api', dashboardRoutes);
 app.use('/api', accountRoutes);
 app.use('/api', importRoutes);
+app.use('/api', categoryRoutes);
 
 // Health check
 app.get('/health', (req, res) => {

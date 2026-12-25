@@ -13,8 +13,6 @@
   const userEmailEl = document.getElementById('user-email');
   const btnLogout = document.getElementById('btn-logout');
 
-  const categories = ['Groceries', 'Petrol', 'Merchant', 'People', 'Other'];
-
   if (!requireAuth()) return;
 
   function showError(msg) {
@@ -23,10 +21,6 @@
   }
   function hideError() {
     errorEl.classList.add('hidden');
-  }
-
-  function formatMoney(n) {
-    return '₹' + Number(n).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
   }
 
   async function loadDashboard() {
@@ -46,14 +40,13 @@
       totalIncEl.textContent = formatMoney(data.totalIncome);
 
       const summary = data.categorySummary || {};
-      const shown = summary['Needs Review'] ? categories.concat('Needs Review') : categories;
-      categoryCardsEl.innerHTML = shown.map(cat => {
-        const total = summary[cat] || 0;
-        return `<a href="breakdown.html?category=${encodeURIComponent(cat)}" class="block p-4 bg-slate-800/50 border border-slate-700 rounded-xl hover:border-blue-500/50 hover:shadow-lg hover:shadow-blue-500/5 hover:-translate-y-0.5 transition-all duration-300 group">
-          <div class="font-medium text-slate-200 group-hover:text-white transition-colors">${cat}</div>
+      const spent = Object.entries(summary).filter(([, total]) => total !== 0).sort((a, b) => b[1] - a[1]);
+      categoryCardsEl.innerHTML = spent.map(([cat, total]) => {
+        return `<a href="breakdown.html?category=${encodeURIComponent(cat)}" class="block p-4 bg-slate-800/50 border border-slate-700 rounded-xl hover:border-blue-500/50 transition-all duration-300 group">
+          <div class="font-medium text-slate-200 group-hover:text-white transition-colors">${escapeHtml(cat)}</div>
           <div class="text-blue-400 font-semibold mt-1">${formatMoney(total)}</div>
         </a>`;
-      }).join('');
+      }).join('') || '<p class="text-slate-500 col-span-full">No spending yet. Add a transaction or import a statement.</p>';
 
       const totalBalance = data.cashBalance + data.bankBalance;
       if (totalBalance === 0 && data.totalExpenses === 0 && data.totalIncome === 0) {
@@ -108,31 +101,37 @@
     });
   }
 
-  function openAddModal() {
-    document.getElementById('modal-date').value = localToday();
-    document.getElementById('modal-add-form').reset();
-    document.getElementById('modal-date').value = localToday();
+  const byId = (id) => document.getElementById(id);
+
+  async function openAddModal() {
+    byId('modal-add-form').reset();
+    byId('modal-date').value = localToday();
+    byId('modal-add-form-message').classList.add('hidden');
+    try {
+      const [accounts] = await Promise.all([apiGet('/api/accounts'), Categories.load()]);
+      byId('modal-account').innerHTML = accounts.data.accounts.map((a) => `<option value="${a._id}">${escapeHtml(a.name)}</option>`).join('');
+    } catch (err) {
+      showToast('error', err.message);
+      return;
+    }
     toggleModalAddFields();
-    document.getElementById('modal-add-form-message').classList.add('hidden');
     openModal('modal-add-transaction');
   }
   function closeAddModal() {
     closeModal('modal-add-transaction');
   }
   function toggleModalAddFields() {
-    const typeSelect = document.getElementById('modal-type');
-    const expenseFields = document.getElementById('modal-expense-fields');
-    const incomeFields = document.getElementById('modal-income-fields');
-    const categorySelect = document.getElementById('modal-category');
-    const senderNameInput = document.getElementById('modal-senderName');
-    if (!typeSelect || !expenseFields || !incomeFields) return;
-    const isExpense = typeSelect.value === 'expense';
-    expenseFields.classList.toggle('hidden', !isExpense);
-    incomeFields.classList.toggle('hidden', isExpense);
-    if (senderNameInput) senderNameInput.removeAttribute('required');
-    if (isExpense) categorySelect.setAttribute('required', 'required');
-    else { categorySelect.removeAttribute('required'); senderNameInput.setAttribute('required', 'required'); }
+    const type = byId('modal-type').value;
+    const isExpense = type === 'expense';
+    byId('modal-counterparty-label').textContent = isExpense ? 'Paid to (optional)' : 'Sender Name *';
+    byId('modal-counterparty').required = !isExpense;
+    byId('modal-category-label').textContent = isExpense ? 'Category *' : 'Category (optional)';
+    byId('modal-category').required = isExpense;
+    byId('modal-category').innerHTML = Categories.options(type, '', 'Select category');
+    fillModalSubcategories();
   }
+  const fillModalSubcategories = () => Categories.fillSubcategories(byId('modal-subcategory-list'), byId('modal-type').value, byId('modal-category').value);
+  byId('modal-category').addEventListener('change', fillModalSubcategories);
 
   const btnOpenAdd = document.getElementById('btn-open-add-modal');
   if (btnOpenAdd) btnOpenAdd.addEventListener('click', openAddModal);
@@ -147,23 +146,14 @@
   if (modalForm) {
     modalForm.addEventListener('submit', async function (e) {
       e.preventDefault();
-      const amount = parseFloat(document.getElementById('modal-amount').value);
-      const type = document.getElementById('modal-type').value;
-      const category = document.getElementById('modal-category').value.trim();
-      const subcategory = document.getElementById('modal-subcategory').value.trim();
-      const senderName = document.getElementById('modal-senderName').value.trim();
-      const paymentType = document.getElementById('modal-paymentType').value;
-      const date = document.getElementById('modal-date').value;
-      const notes = document.getElementById('modal-notes').value.trim();
-      if (!amount || amount <= 0) { showToast('error', 'Enter a valid amount.'); return; }
-      if (type === 'expense' && !category) { showToast('error', 'Select a category for expense.'); return; }
-      if (type === 'income' && !senderName) { showToast('error', 'Sender name is required for income.'); return; }
-      const body = { amount, type, paymentType, date: date || localToday(), notes };
-      if (type === 'expense') { body.category = category || 'Other'; if (subcategory) body.subcategory = subcategory; } else body.senderName = senderName;
+      const body = { type: byId('modal-type').value };
+      for (const [name, id] of Object.entries({ amount: 'modal-amount', counterparty: 'modal-counterparty', category: 'modal-category', subcategory: 'modal-subcategory', accountId: 'modal-account', date: 'modal-date', notes: 'modal-notes' })) {
+        body[name] = byId(id).value.trim();
+      }
       setLoading('modal-btn-submit', true);
       try {
         const { data } = await apiPost('/api/transactions', body);
-        showToast('success', type === 'income' ? 'Income added.' : 'Expense added.');
+        showToast('success', body.type === 'income' ? 'Income added.' : 'Expense added.');
         if (data.warning) showToast('info', data.warning);
         closeAddModal();
         loadDashboard();

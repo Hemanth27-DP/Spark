@@ -46,7 +46,7 @@ A code works for 15 minutes and 5 tries. After too many requests the sign-up end
 
 Other kinds: send `kind` (`transfer`, `refund`, `reversal`, `interest`, `investment`, `loan_payment`, `credit_card_payment`) in place of `type`. Use `accountId` for an exact account in place of `paymentType`, `toAccountId` for the receiving account of a transfer or card payment, and `direction` (`in` or `out`) for a reversal.
 
-Categories: `Groceries`, `Petrol`, `Merchant`, `People`, `Other`.
+`category` must be in the user's list for that kind (`GET /api/categories`). The names from the first version (`Groceries`, `Petrol`, `Merchant`, `People`, `Other`) are still accepted. An empty category shows as `Needs Review`.
 
 ---
 
@@ -59,11 +59,22 @@ Categories: `Groceries`, `Petrol`, `Merchant`, `People`, `Other`.
 
 ---
 
+## Categories (auth required)
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| GET | `/api/categories` | `{ expense, income, old }`: both lists with subcategories, and old names still in use. |
+| POST | `/api/categories` | Add one. Body: `{ type: "expense" \| "income", name, parent? }`. `parent` makes it a subcategory. |
+| DELETE | `/api/categories/:id` | Remove your own. Refused with 409 while transactions use it. |
+| POST | `/api/categories/move` | Body: `{ type, from: { category, subcategory? }, to: { category, subcategory? } }`. Each transaction keeps its old category in its history. |
+
+---
+
 ## Imports (auth required)
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| POST | `/api/imports` | Read a file. Form data: `accountId` and `file` (10 MB at most), or `text`; `password` for a locked PDF. Saves no transactions. A locked file returns 422 with `code: "PASSWORD_NEEDED"` or `"WRONG_PASSWORD"`. |
+| POST | `/api/imports` | Read a file or picture. Form data: `accountId` and `file` (10 MB at most), or `text`; `password` for a locked PDF. Saves no transactions. A locked file returns 422 with `code: "PASSWORD_NEEDED"` or `"WRONG_PASSWORD"`. |
 | GET | `/api/imports` | Import history with counts per status. |
 | GET | `/api/imports/:id` | One import with its rows. Each row lists its open `questions`. |
 | PUT | `/api/imports/:id/rows` | Correct or answer rows. Body: `{ rowIds, change?, confirm?, skip? }`. `change` accepts `amount`, `date`, `side`, `kind`, `counterparty`, `category`, `subcategory`, `paymentMethod`, `notes`, `otherAccountId`, `linkedTransactionId`. `confirm` lists question codes answered with "it is correct". |

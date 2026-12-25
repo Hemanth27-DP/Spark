@@ -6,9 +6,6 @@ const { AppError } = require('../utils/errors');
 const { parseRupees } = require('../utils/money');
 const { parseCalendarDate } = require('../utils/dates');
 
-// The categories the current pages offer. The full category system replaces this in Phase 4.
-const CATEGORIES = ['Groceries', 'Petrol', 'Merchant', 'People', 'Other'];
-
 function readText(value, label, max) {
   if (value == null) return '';
   if (typeof value !== 'string') throw new AppError(400, `${label} must be text`);
@@ -20,12 +17,6 @@ const PAYMENT_METHODS = ['cash', 'bank_transfer', 'upi', 'debit_card', 'credit_c
 
 function parseKind(value) {
   if (typeof value !== 'string' || !Object.hasOwn(KINDS, value) || value === 'adjustment') throw new AppError(400, 'Choose what kind of transaction this is, such as income or expense');
-  return value;
-}
-
-function parseCategory(value, { required = false } = {}) {
-  if (!value && !required) return '';
-  if (!CATEGORIES.includes(value)) throw new AppError(400, required && !value ? 'Category is required for expense' : 'Choose a category from the list');
   return value;
 }
 
@@ -49,7 +40,9 @@ function parseTransaction(body, accounts) {
 
   const counterparty = readText(input.counterparty ?? input.senderName, 'Name', 200);
   if (kind === 'income' && !counterparty) throw new AppError(400, 'Sender name is required for income');
-  const category = kind === 'income' ? '' : parseCategory(input.category, { required: kind === 'expense' });
+  // categoryService checks it against the user's own list
+  const category = readText(input.category, 'Category', 100);
+  if (kind === 'expense' && !category) throw new AppError(400, 'Category is required for expense');
 
   return {
     kind,
@@ -66,4 +59,4 @@ function parseTransaction(body, accounts) {
   };
 }
 
-module.exports = { CATEGORIES, readText, parseKind, parseCategory, parsePaymentMethod, parseTransaction };
+module.exports = { readText, parseKind, parsePaymentMethod, parseTransaction };

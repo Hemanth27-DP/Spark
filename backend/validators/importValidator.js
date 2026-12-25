@@ -5,7 +5,7 @@ const mongoose = require('mongoose');
 const { AppError } = require('../utils/errors');
 const { parseRupees } = require('../utils/money');
 const { parseCalendarDate } = require('../utils/dates');
-const { readText, parseKind, parseCategory, parsePaymentMethod } = require('./transactionValidator');
+const { readText, parseKind, parsePaymentMethod } = require('./transactionValidator');
 
 const MAX_ROWS = 5000;
 const MAX_TEXT = 200_000;
@@ -34,7 +34,7 @@ const READERS = {
   },
   kind: (v) => ({ kind: parseKind(v) }),
   counterparty: (v) => ({ counterparty: readText(v, 'Name', 200) }),
-  category: (v) => ({ category: parseCategory(v) }),
+  category: (v) => ({ category: readText(v, 'Category', 100) }),
   subcategory: (v) => ({ subcategory: readText(v, 'Subcategory', 100) }),
   paymentMethod: (v) => ({ paymentMethod: parsePaymentMethod(v) }),
   notes: (v) => ({ notes: readText(v, 'Notes', 1000) }),

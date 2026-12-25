@@ -1,8 +1,10 @@
 /**
  * Recognises a file by its contents (never by its name) and extracts its transactions.
  */
-const { readPdf } = require('./readers/pdf');
+const { readPdf, drawPages, toLines, toGrid } = require('./readers/pdf');
 const { readSpreadsheet, decode } = require('./readers/spreadsheet');
+const { decode: decodeImage, readWords } = require('./readers/image');
+const { readScreenshot } = require('./screenshot');
 const { readStatement } = require('./statement');
 const { readPlainText } = require('./plainText');
 
@@ -20,6 +22,22 @@ function detectKind(bytes) {
   return 'text';
 }
 
+/** Pictures: a photographed or scanned table first, otherwise a payment screenshot. */
+async function readPictures(canvases, source, options) {
+  // Letters in a picture are measured without the space around them, so gaps look wider
+  const pages = (await readWords(canvases)).map((words) => toLines(words, { wordGap: 0.9 }));
+  const table = readStatement([toGrid(pages)], options);
+  if (table.transactions.length) {
+    return { source, ...table, transactions: table.transactions.map((t) => ({ ...t, fromPicture: true })) };
+  }
+  const transactions = pages.flatMap((lines) => readScreenshot(lines, options).transactions);
+  const unclear = transactions.find((t) => t.dateOptions);
+  return {
+    source, transactions, notUnderstood: [], newestFirst: null, foundTable: false, dateOrder: options.dateOrder || null,
+    dateQuestion: unclear ? { text: unclear.dateText, dayFirst: unclear.dateOptions[0], monthFirst: unclear.dateOptions[1] } : null
+  };
+}
+
 async function readImport({ bytes, text, password, dateOrder }) {
   if (text != null) {
     // Copied from a spreadsheet, columns arrive separated by tabs
@@ -34,9 +52,9 @@ async function readImport({ bytes, text, password, dateOrder }) {
   // Several banks save a web page or a text file with the name .xls
   else if (kind === 'zip' || kind === 'xls' || kind === 'html') file = readSpreadsheet(buffer, { kind, password });
   else if (kind === 'text') file = readSpreadsheet(buffer, { kind });
-  else if (kind === 'image') throw fail('IMAGE');
+  else if (kind === 'image') return readPictures([await decodeImage(buffer)], 'image', { dateOrder });
   else throw fail('UNSUPPORTED');
-  if (file.scanned) throw fail('SCANNED');
+  if (file.scanned) return readPictures(await drawPages(buffer, { password }), 'pdf', { dateOrder });
 
   const table = readStatement(file.grids, { dateOrder });
   if (table.transactions.length || table.foundTable) return { source: file.source, ...table };

@@ -14,6 +14,8 @@ const { findMatches, findRepeats } = require('./duplicateService');
 const { questionsFor, statusFor } = require('./importQuestions');
 const accountService = require('./accountService');
 const transactionService = require('./transactionService');
+const { checkCategory, getTree } = require('./categoryService');
+const { categoryTypeOf } = require('../config/categories');
 const { AppError } = require('../utils/errors');
 
 const MAX_TRANSACTIONS = 5000;
@@ -153,7 +155,15 @@ async function changeRows(userId, id, { rowIds, change = {}, confirm = [], skip 
   const rows = await ImportRow.find({ _id: { $in: rowIds }, userId, importId: session._id, status: { $in: [...OPEN, 'skipped'] } }).lean();
   if (rows.length !== new Set(rowIds.map(String)).size) throw new AppError(409, 'Some of these transactions were already saved. Reload the page.');
 
+  const tree = await getTree(userId);
+  const answered = [
+    ...confirm,
+    ...(change.kind ? ['kind'] : []),
+    // Someone who filled in both the amount and the date has compared them with the picture
+    ...(change.amountPaise && change.transactionDate ? ['picture'] : [])
+  ];
   for (const row of rows) {
+    const typeBefore = categoryTypeOf({ kind: row.fields.kind, direction: row.fields.side });
     Object.assign(row.fields, change);
     // The kind and the side must agree: a refund always comes in, spending always goes out
     const expected = KINDS[row.fields.kind].direction;
@@ -161,9 +171,12 @@ async function changeRows(userId, id, { rowIds, change = {}, confirm = [], skip 
       if (change.kind) row.fields.side = expected;
       else row.fields.kind = row.fields.side === 'in' ? 'income' : 'expense';
     }
-    if (expected !== 'move') row.fields.otherAccountId = undefined;
-    const kindAnswered = change.kind ? ['kind'] : [];
-    row.confirmed = [...new Set([...row.confirmed, ...confirm, ...kindAnswered])];
+    if (KINDS[row.fields.kind].direction !== 'move') row.fields.otherAccountId = undefined;
+    const typeNow = categoryTypeOf({ kind: row.fields.kind, direction: row.fields.side });
+    if (typeNow !== typeBefore && !change.category) row.fields.category = row.fields.subcategory = '';
+    const { category, subcategory } = await checkCategory(userId, { kind: row.fields.kind, direction: row.fields.side, category: row.fields.category, subcategory: row.fields.subcategory }, { tree });
+    Object.assign(row.fields, { category, subcategory });
+    row.confirmed = [...new Set([...row.confirmed, ...answered])];
   }
   await assess(userId, account, rows);
   if (skip) for (const row of rows) row.status = 'skipped';

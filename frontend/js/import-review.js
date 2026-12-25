@@ -6,7 +6,6 @@
   const FIELD = 'w-full px-3 py-2 bg-slate-900 border border-slate-600 rounded-lg text-white text-sm';
   const YES = 'px-3 py-1.5 bg-blue-600 hover:bg-blue-500 rounded-lg text-sm font-medium text-white';
   const PLAIN = 'px-3 py-1.5 bg-slate-700 hover:bg-slate-600 rounded-lg text-sm font-medium text-slate-100';
-  const CATEGORIES = ['Groceries', 'Petrol', 'Merchant', 'People', 'Other'];
   const METHODS = { upi: 'UPI', bank_transfer: 'Bank transfer', debit_card: 'Debit card', credit_card: 'Credit card', cash: 'Cash', other: 'Other' };
   const MOVES = ['transfer', 'credit_card_payment'];
 
@@ -35,9 +34,11 @@
         + button(PLAIN, 'set', row.side === 'in' ? 'No, it is income' : 'No, it is spending', { field: 'kind', value: row.side === 'in' ? 'income' : 'expense' });
       case 'otherAccount': return `<select class="${FIELD} !w-52" data-answer="otherAccount" aria-label="${escapeHtml(question.text)}">${accountOptions(state.accounts, state.import.accountId)}</select>`
         + button(YES, 'enter', 'OK', { code }) + button(PLAIN, 'add-account', 'Add an account');
+      case 'person': return `<input type="text" maxlength="200" class="${FIELD} !w-52" data-answer="person" placeholder="e.g. Rahul" aria-label="${escapeHtml(question.text)}">` + button(YES, 'enter', 'OK', { code }) + correct('Leave it blank');
       case 'duplicate': return button(YES, 'skip', 'Skip it') + correct('Keep both');
       case 'otherHalf': return button(YES, 'join', 'Yes, same money') + correct('No, separate');
       case 'failed': return button(YES, 'skip', 'Skip it') + correct('The money did move');
+      case 'picture': return button(YES, 'confirm', 'Yes, correct', { code: question.code }) + button(PLAIN, 'edit', 'Correct it');
       default: return correct('It is correct') + button(PLAIN, 'edit', 'Correct it');
     }
   }
@@ -56,6 +57,7 @@
     const label = (text, control) => `<label class="block text-xs text-slate-400"><span class="block mb-1">${text}</span>${control}</label>`;
     const kinds = Object.keys(KIND_LABELS).filter((k) => k !== 'adjustment');
     const isMove = MOVES.includes(row.kind);
+    const type = Categories.typeOf(row.kind, row.side);
     const isRefund = row.kind === 'refund' || row.kind === 'reversal';
     return `<form data-form="row" class="mt-3 pt-3 border-t border-slate-700">
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -65,7 +67,7 @@
         ${label('What is it?', `<select name="kind" class="${FIELD}">${kinds.map((k) => option(k, KIND_LABELS[k], k === row.kind)).join('')}</select>`)}
         ${isMove ? label(row.side === 'in' ? 'From which account' : 'To which account', `<select name="otherAccountId" class="${FIELD}">${accountOptions(state.accounts, state.import.accountId, row.otherAccountId)}</select>`) : ''}
         ${isRefund ? label('Original payment', `<select name="linkedTransactionId" class="${FIELD}">${option('', 'Not linked', true)}</select>`) : ''}
-        ${!isMove && row.kind !== 'income' && row.kind !== 'interest' ? label('Category', `<select name="category" class="${FIELD}">${option('', 'Needs Review', !row.category)}${CATEGORIES.map((c) => option(c, c, c === row.category)).join('')}</select>`) : ''}
+        ${type ? label('Category', `<select name="category" class="${FIELD}">${Categories.options(type, row.category)}</select>`) + label('Subcategory', `<input name="subcategory" maxlength="100" list="row-subcategories" value="${escapeHtml(row.subcategory)}" placeholder="Choose or type" class="${FIELD}"><datalist id="row-subcategories">${Categories.subcategoriesOf(type, row.category).map((s) => option(s, s)).join('')}</datalist>`) : ''}
         ${label('Paid by', `<select name="paymentMethod" class="${FIELD}">${option('', 'Not known', !row.paymentMethod)}${Object.entries(METHODS).map(([k, v]) => option(k, v, k === row.paymentMethod)).join('')}</select>`)}
         ${label('Note', `<input name="notes" maxlength="1000" value="${escapeHtml(row.notes)}" class="${FIELD}">`)}
       </div>
@@ -77,6 +79,7 @@
   const CONFIDENCE = {
     proven: ['text-emerald-300 bg-emerald-500/10', 'Matches balance', 'The running balance on the statement proves this amount'],
     low: ['text-amber-200 bg-amber-500/10', 'Check amount', 'The running balance does not fit this amount'],
+    picture: ['text-sky-200 bg-sky-500/10', 'Read from picture', 'Text recognition can make mistakes, so compare it with your picture'],
     read: ['text-slate-300 bg-slate-700/60', 'Read from file', 'Read directly from the file']
   };
 
@@ -86,7 +89,7 @@
     const sign = MOVES.includes(row.kind) ? '' : row.side === 'in' ? '+' : row.side === 'out' ? '−' : '';
     const [look, short, why] = CONFIDENCE[row.confidence];
     const name = row.counterparty || row.upiId || 'Unknown person or shop';
-    const details = [row.date ? formatDate(row.date) : 'Date missing', row.time, KIND_LABELS[row.kind], row.category].filter(Boolean).join(' · ');
+    const details = [row.date ? formatDate(row.date) : 'Date missing', row.time, KIND_LABELS[row.kind], [row.category, row.subcategory].filter(Boolean).join(' › ')].filter(Boolean).join(' · ');
     return `<article data-row="${row._id}" class="p-4 bg-slate-800/50 border ${row.questions.length ? 'border-amber-500/40' : 'border-slate-700'} rounded-xl ${row.status === 'skipped' ? 'opacity-60' : ''}">
       <div class="flex items-start gap-3">
         ${open ? `<input type="checkbox" data-select class="mt-1 h-4 w-4" aria-label="Select ${escapeHtml(name)}" ${state.selected.has(row._id) ? 'checked' : ''}>` : ''}
@@ -110,5 +113,37 @@
     </article>`;
   }
 
-  global.ImportReview = { rowCard, button, option, FIELD, YES, PLAIN, CATEGORIES };
+  /**
+   * Payments to the same person or shop, so one answer covers all of them.
+   * Grouped by UPI ID, or by the exact name in the file. Similar names stay separate.
+   */
+  function groupByPerson(rows) {
+    const groups = new Map();
+    for (const row of rows) {
+      const type = Categories.typeOf(row.kind, row.side);
+      if (!type || row.category || !(row.upiId || row.counterparty)) continue;
+      const key = [row.upiId || 'name:' + row.counterparty.toLowerCase(), type].join('|');
+      const group = groups.get(key) || { key, type, name: row.counterparty, upiId: row.upiId, rows: [] };
+      group.rows.push(row);
+      groups.set(key, group);
+    }
+    return [...groups.values()].sort((a, b) => b.rows.length - a.rows.length);
+  }
+
+  function groupCard(group) {
+    const total = group.rows.reduce((sum, r) => sum + Math.round((r.amount || 0) * 100), 0) / 100;
+    const count = group.rows.length;
+    const id = 'sub-' + group.rows[0]._id;
+    return `<form data-form="group" data-key="${escapeHtml(group.key)}" class="p-4 bg-slate-800/50 border border-slate-700 rounded-xl">
+      <p class="text-slate-100 break-words">${count} ${count === 1 ? 'payment' : 'payments'} ${group.type === 'income' ? 'from' : 'to'} <strong>${escapeHtml(group.name || group.upiId)}</strong> · ${formatMoney(total)}</p>
+      ${group.upiId && group.name ? `<p class="text-xs text-slate-500 break-words">${escapeHtml(group.upiId)}</p>` : ''}
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 mt-3">
+        <input name="counterparty" maxlength="200" value="${escapeHtml(group.name)}" placeholder="Who is it?" aria-label="Who is it?" class="${FIELD}">
+        <select name="category" data-type="${group.type}" data-list="${id}" aria-label="What was it for?" class="${FIELD}">${Categories.options(group.type, '', 'What was it for?')}</select>
+        <input name="subcategory" maxlength="100" list="${id}" placeholder="More detail (optional)" aria-label="More detail" class="${FIELD}"><datalist id="${id}"></datalist>
+      </div>
+      <button type="submit" class="${YES} mt-3">Use for ${count === 1 ? 'this payment' : `all ${count}`}</button></form>`;
+  }
+
+  global.ImportReview = { rowCard, button, option, groupByPerson, groupCard, FIELD, YES, PLAIN };
 })(window);
