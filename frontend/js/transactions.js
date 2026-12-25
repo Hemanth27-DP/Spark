@@ -57,7 +57,7 @@
       const category = (t.category || 'Needs Review') + (t.subcategory ? ' · ' + t.subcategory : '');
       const title = isMove ? t.accountName + ' → ' + t.toAccountName
         : t.type === 'expense' ? category
-        : t.type === 'income' ? (t.senderName ? 'From: ' + t.senderName : 'Income')
+        : t.type === 'income' ? (t.senderName ? 'From: ' + t.senderName : 'Income') + (t.category ? ' · ' + t.category : '')
         : KIND_LABELS[t.type];
       const details = [formatDate(t.date), t.accountName, t.type !== 'income' && t.counterparty, isMove && KIND_LABELS[t.type], t.source === 'import' && 'imported'].filter(Boolean).join(' · ');
       return `<div class="flex items-center justify-between p-4 bg-slate-800/50 border border-slate-700 rounded-xl hover:border-slate-600 transition-all duration-200 group" data-id="${t._id}">

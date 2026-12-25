@@ -9,7 +9,7 @@ const importSchema = new mongoose.Schema({
   accountId: { type: mongoose.Schema.Types.ObjectId, ref: 'Account', required: true },
   fileName: { type: String, trim: true, maxlength: 200, default: 'Pasted text' },
   fileHash: { type: String, required: true }, // recognises the same file; the content cannot be read back from it
-  source: { type: String, required: true, enum: ['pdf', 'excel', 'csv', 'text'] },
+  source: { type: String, required: true, enum: ['pdf', 'excel', 'csv', 'text', 'image'] },
   detected: { type: Number, required: true },
   notUnderstood: [{ type: String, maxlength: 200 }],
   // Set when no date in the file shows whether the day or the month comes first

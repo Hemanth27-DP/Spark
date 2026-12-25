@@ -5,10 +5,12 @@
  */
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
+const { createCanvas } = require('@napi-rs/canvas');
 const { readHeading } = require('../columns');
 const { parseAmount, findDate } = require('../values');
 
 const MAX_PAGES = 200;
+const MAX_SCANNED_PAGES = 15;
 const root = path.dirname(require.resolve('pdfjs-dist/package.json'));
 const asset = (name) => pathToFileURL(path.join(root, name)).href + '/';
 
@@ -29,15 +31,14 @@ async function openPdf(bytes, password) {
   }
 }
 
-/** Words on the same height become a line; words close together become one cell. */
-function toLines(items) {
-  const words = items
-    .filter((i) => i.str && i.str.trim() && Math.abs(i.transform[1]) < 0.01)
-    .map((i) => ({ text: i.str.trim(), x0: i.transform[4], x1: i.transform[4] + i.width, y: i.transform[5], h: Math.abs(i.transform[3]) || i.height || 8 }))
-    .sort((a, b) => b.y - a.y || a.x0 - b.x0);
+const toWords = (items) => items
+  .filter((i) => i.str && i.str.trim() && Math.abs(i.transform[1]) < 0.01)
+  .map((i) => ({ text: i.str.trim(), x0: i.transform[4], x1: i.transform[4] + i.width, y: i.transform[5], h: Math.abs(i.transform[3]) || i.height || 8 }));
 
+/** Words on the same height become a line; words close together become one cell. */
+function toLines(words, { wordGap = 0.5 } = {}) {
   const lines = [];
-  for (const word of words) {
+  for (const word of [...words].sort((a, b) => b.y - a.y || a.x0 - b.x0)) {
     const line = lines.at(-1);
     if (line && Math.abs(line.y - word.y) <= Math.min(line.h, word.h) * 0.45) line.cells.push(word);
     else lines.push({ y: word.y, h: word.h, cells: [word] });
@@ -47,11 +48,12 @@ function toLines(items) {
     line.cells = line.cells.reduce((cells, word) => {
       const last = cells.at(-1);
       // An amount that touches the description still belongs to its own column
-      const separateAmount = last && /^[\d,]+\.\d{2}$/.test(word.text) && !/^(₹|rs\.?|inr|[+-])$/i.test(last.text);
+      const separateAmount = last && (word.rupee || last.rupee || (/^[\d,]+\.\d{2}$/.test(word.text) && !/^(₹|rs\.?|inr|[+-])$/i.test(last.text)));
       const gap = last ? word.x0 - last.x1 : Infinity;
-      if (!separateAmount && gap < word.h * 0.5 && gap > word.h * -0.25) {
+      if (last && !separateAmount && gap < Math.max(word.h, last.h) * wordGap && gap > word.h * -0.25) {
         last.text += (gap > word.h * 0.08 ? ' ' : '') + word.text;
         last.x1 = Math.max(last.x1, word.x1);
+        last.h = Math.max(last.h, word.h);
       } else cells.push({ ...word });
       return cells;
     }, []);
@@ -154,7 +156,7 @@ async function readPdf(bytes, { password } = {}) {
     const pages = [];
     for (let n = 1; n <= pdf.numPages; n++) {
       const page = await pdf.getPage(n);
-      pages.push(toLines((await page.getTextContent()).items));
+      pages.push(toLines(toWords((await page.getTextContent()).items)));
       page.cleanup();
     }
     const text = pages.flat().map((l) => l.cells.map((c) => c.text).join('  ')).join('\n');
@@ -164,4 +166,26 @@ async function readPdf(bytes, { password } = {}) {
   }
 }
 
-module.exports = { readPdf, openPdf, toLines, toGrid };
+/** Draws the pages of a scanned PDF so their text can be recognised. */
+async function drawPages(bytes, { password } = {}) {
+  const pdf = await openPdf(bytes, password);
+  try {
+    if (pdf.numPages > MAX_SCANNED_PAGES) throw fail('SCAN_TOO_LONG');
+    const canvases = [];
+    for (let n = 1; n <= pdf.numPages; n++) {
+      const page = await pdf.getPage(n);
+      const { width, height } = page.getViewport({ scale: 1 });
+      const scale = Math.min(1700 / width, 3400 / height); // about 200 dots per inch on A4
+      const viewport = page.getViewport({ scale });
+      const canvas = createCanvas(Math.ceil(viewport.width), Math.ceil(viewport.height));
+      await page.render({ canvasContext: canvas.getContext('2d'), canvas, viewport }).promise;
+      canvases.push(canvas);
+      page.cleanup();
+    }
+    return canvases;
+  } finally {
+    await pdf.loadingTask.destroy();
+  }
+}
+
+module.exports = { readPdf, drawPages, toLines, toGrid };

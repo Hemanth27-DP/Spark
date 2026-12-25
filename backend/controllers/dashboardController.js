@@ -3,16 +3,15 @@
  */
 const reportService = require('../services/reportService');
 const { getDefaultAccounts, getCashAndBank } = require('../services/accountService');
-const { CATEGORIES } = require('../validators/transactionValidator');
+const { getTree } = require('../services/categoryService');
+const { OLD, NEEDS_REVIEW } = require('../config/categories');
 const { parsePeriod } = require('../utils/dates');
 const { toRupees } = require('../utils/money');
 const { AppError, asyncHandler } = require('../utils/errors');
 
-// Imported spending that has no category yet. It is counted, and shown until the user names it.
-const NEEDS_REVIEW = 'Needs Review';
-
+// Spending without a category is counted under Needs Review until the user names it
 async function categorySummary(userId, period) {
-  const summary = Object.fromEntries(CATEGORIES.map((name) => [name, 0]));
+  const summary = {};
   for (const { _id, total } of await reportService.getSpendingByCategory(userId, period)) {
     summary[_id || NEEDS_REVIEW] = toRupees(total);
   }
@@ -48,7 +47,7 @@ const getCategorySummary = asyncHandler(async (req, res) => {
 
 const getBreakdown = asyncHandler(async (req, res) => {
   const { category } = req.params;
-  if (category !== NEEDS_REVIEW && !CATEGORIES.includes(category)) throw new AppError(400, 'Invalid category');
+  if (category !== NEEDS_REVIEW && !OLD.includes(category) && !(await getTree(req.userId)).expense.some((c) => c.name === category)) throw new AppError(400, 'Invalid category');
 
   const accounts = await getDefaultAccounts(req.userId);
   const groups = await reportService.getCategoryBreakdown(req.userId, category === NEEDS_REVIEW ? '' : category, parsePeriod(req.query));

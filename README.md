@@ -37,12 +37,15 @@ frontend/           pages, scripts and styles
 
 ## How importing works
 
-Upload a PDF, Excel or CSV statement, or paste text such as a bank SMS.
+Upload a PDF, Excel or CSV statement, a payment screenshot, or a scanned statement, or paste text such as a bank SMS.
 
 1. **Read.** The file is recognised by its contents and its columns by their meaning ("Withdrawal" and "Debit" both mean money out), so no bank is hardcoded. Reading happens in a separate thread with a time and memory limit.
 2. **Check.** Where the statement prints a running balance, each amount is checked against it.
 3. **Ask.** Spark asks about anything unclear: a missing amount, 05/11 that could be November or May, a possible duplicate, ATM cash, refunds, card bills. It never fills a gap itself.
-4. **Approve.** Nothing counts until you save it. Each transaction keeps the date it happened; the upload date is stored separately.
+4. **Name.** "Who and what" groups payments to the same UPI ID or exact name, so one answer covers all of them. Without an answer, spending is saved under Needs Review.
+5. **Approve.** Nothing counts until you save it. Each transaction keeps the date it happened; the upload date is stored separately.
+
+**Pictures** (JPG, PNG, WebP) are read by [Tesseract](https://github.com/naptha/tesseract.js) on your own server, with its language data installed by `npm install`. It does not know the ₹ sign and reads ₹850 as 3850, so Spark finds the sign by its shape, reads the digits again without it, and compares their number with what is drawn. If the two disagree, you type the amount. Every amount and date from a picture needs your confirmation. A date without a year, or "Yesterday", is asked.
 
 Files and their passwords are used once in memory. They are not written to disk, stored, logged or sent anywhere. The text of the transactions found is stored so you can review it; "Throw away what is not saved" deletes it.
 
@@ -114,7 +117,8 @@ To use another MongoDB, set `TEST_MONGODB_URI`.
 - **Auth:** Register, login, JWT. All expense/transaction data is per user.
 - **Dashboard:** Cash & bank balance, total expenses, total income, monthly filter, category summary.
 - **Transactions:** Add **income** or **expense** (category, subcategory, payment type, date, notes). Full CRUD; list supports month/year filter.
-- **Import:** PDF (also locked ones), .xlsx, .xls, CSV and pasted text, with review, duplicate warnings and history.
+- **Import:** PDF (also locked or scanned), .xlsx, .xls, CSV, payment screenshots and pasted text, with review, duplicate warnings and history.
+- **Categories:** 12 spending and 10 income categories with subcategories, plus your own. Names from the first version stay on old records until you move them.
 - **Accounts:** Add more bank accounts and credit cards for imports.
 - **Monthly view:** Select month/year to see that month’s totals and balance.
 - **Category breakdown:** Per category: Cash total, Bank total, and subcategory breakdown under each.
@@ -129,5 +133,6 @@ See **backend/API.md** for full endpoint list (auth, profile, transactions, dash
 - **User:** name, email, password (hashed)
 - **Account:** name, type, opening balance. Every user starts with Cash and Bank.
 - **Transaction:** kind, amount in paise, date, account, category, subcategory, person or merchant, notes, source, history
+- **Category:** a category or subcategory you added
 - **Import:** one uploaded file: name, account, what was found. Not the file itself.
 - **ImportRow:** one transaction waiting for approval, with the values read and your corrections

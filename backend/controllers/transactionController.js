@@ -5,8 +5,10 @@ const transactionService = require('../services/transactionService');
 const { getDefaultAccounts, getCashAndBank } = require('../services/accountService');
 const Account = require('../models/Account');
 const { parseTransaction } = require('../validators/transactionValidator');
+const { checkCategory } = require('../services/categoryService');
 const { parsePeriod } = require('../utils/dates');
 const { toRupees } = require('../utils/money');
+const { categoryTypeOf } = require('../config/categories');
 const { AppError, asyncHandler } = require('../utils/errors');
 
 const readAccounts = async (userId) => {
@@ -50,6 +52,8 @@ function mergeRequest(current, body) {
   if (body.type && !body.kind) merged.kind = body.type;
   // The older form sends only cash or bank. Switching that means switching to the default account.
   if (body.paymentType && !body.accountId && body.paymentType !== current.paymentType) delete merged.accountId;
+  // An income category means nothing on an expense, and the other way round
+  if (body.category === undefined && categoryTypeOf({ ...merged }) !== categoryTypeOf({ kind: current.type, direction: current.direction })) merged.category = '';
   if (body.senderName !== undefined && body.counterparty === undefined) merged.counterparty = body.senderName;
   return merged;
 }
@@ -67,7 +71,8 @@ async function balancesAfterChange(userId) {
 
 const createTransaction = asyncHandler(async (req, res) => {
   const accounts = await readAccounts(req.userId);
-  const tx = await transactionService.record(req.userId, { ...parseTransaction(req.body, accounts), source: 'manual' });
+  const fields = await checkCategory(req.userId, parseTransaction(req.body, accounts));
+  const tx = await transactionService.record(req.userId, { ...fields, source: 'manual' });
   res.status(201).json({
     success: true,
     message: tx.kind === 'expense' ? 'Expense added' : 'Income added',
@@ -91,7 +96,7 @@ const updateTransaction = asyncHandler(async (req, res) => {
   const accounts = await readAccounts(req.userId);
   const tx = await transactionService.get(req.userId, req.params.id);
   if (tx.kind === 'adjustment') throw new AppError(400, 'A balance adjustment cannot be edited. Delete it, or correct the balance again.');
-  const fields = parseTransaction(mergeRequest(present(tx, accounts), req.body || {}), accounts);
+  const fields = await checkCategory(req.userId, parseTransaction(mergeRequest(present(tx, accounts), req.body || {}), accounts), { keep: tx.category });
   const updated = await transactionService.update(tx, fields);
   res.json({
     success: true,

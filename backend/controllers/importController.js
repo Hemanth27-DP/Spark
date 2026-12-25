@@ -34,7 +34,7 @@ function presentRow(row) {
     balance: rupees(extracted.balancePaise),
     match: row.match?.date ? { date: row.match.date, name: row.match.name || '' } : null,
     // How much the reading can be trusted, and why
-    confidence: extracted.balanceCheck === 'matches' ? 'proven' : extracted.balanceCheck === 'mismatch' ? 'low' : 'read',
+    confidence: extracted.balanceCheck === 'matches' ? 'proven' : extracted.balanceCheck === 'mismatch' ? 'low' : extracted.fromPicture ? 'picture' : 'read',
     questions: ['needs_review', 'ready'].includes(row.status) ? importService.questionsFor(row) : []
   };
 }

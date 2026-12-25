@@ -1,7 +1,9 @@
 /**
  * API helper - base URL, auth token, fetch wrappers for backend
  */
-const API_BASE = 'http://localhost:5000';
+// Normally the server that sent this page. A page opened as a file, or by an editor's preview, uses the local server.
+const API_BASE = window.location.protocol.startsWith('http') && !/^(localhost|127\.0\.0\.1):(3000|5173|5500|8080)$/.test(window.location.host)
+  ? window.location.origin : 'http://localhost:5000';
 const TOKEN_KEY = 'expense_tracker_token';
 
 function getToken() {

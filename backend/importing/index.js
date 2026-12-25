@@ -6,7 +6,7 @@ const path = require('node:path');
 const { Worker } = require('node:worker_threads');
 const { AppError } = require('../utils/errors');
 
-const TIME_LIMIT_MS = 60_000;
+const TIME_LIMIT_MS = 120_000;
 const MAX_WORKERS = 2;
 const MAX_WAITING = 10;
 
@@ -15,9 +15,10 @@ const MESSAGES = {
   WRONG_PASSWORD: [422, 'That password did not open the file. Check it and try again.'],
   EXCEL_PASSWORD: [422, 'This Excel file is locked. Open it in Excel, save a copy without a password, and upload the copy.'],
   UNREADABLE: [422, 'This file could not be read. It may be damaged. Try downloading it again.'],
-  UNSUPPORTED: [415, 'This type of file is not supported. Use a PDF, Excel or CSV file.'],
-  IMAGE: [415, 'Photos and screenshots are not supported yet. Use a PDF, Excel or CSV file, or paste the text.'],
-  SCANNED: [422, 'This PDF is a scanned picture with no readable text. Download the original statement from your bank instead.'],
+  UNSUPPORTED: [415, 'This type of file is not supported. Use a PDF, Excel, CSV or picture file.'],
+  IMAGE_TYPE: [415, 'This type of picture is not supported. Use a JPG, PNG or WebP picture. On an iPhone, a screenshot already works.'],
+  IMAGE_TOO_LARGE: [413, 'This picture is too large. Use the original screenshot, or crop it.'],
+  SCAN_TOO_LONG: [413, 'This scanned PDF has more than 15 pages. Split it into smaller files.'],
   TOO_LONG: [413, 'This file is too large to read at once. Split it into shorter periods.'],
   TIMEOUT: [422, 'This file took too long to read. Try a shorter period.']
 };
