@@ -12,6 +12,10 @@ const accountSchema = new mongoose.Schema({
   name: { type: String, required: true, trim: true, maxlength: 60 },
   type: { type: String, required: true, enum: ['cash', 'savings', 'salary', 'credit_card', 'other'] },
   openingBalancePaise: { type: Number, required: true, default: 0, validate: integer },
+  // Earlier opening balances, so a correction can always be traced
+  openingHistory: [{ _id: false, at: Date, reason: { type: String, maxlength: 60 }, beforePaise: Number }],
+  // Money from each import that the balance already included: import id -> paise
+  alreadyCounted: { type: Map, of: Number, default: undefined },
   // 'cash' and 'bank' mark the two accounts every user starts with
   systemKey: { type: String, enum: ['cash', 'bank'] }
 }, { timestamps: true });

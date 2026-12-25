@@ -1,6 +1,7 @@
 /**
  * Accounts and balances.
  */
+const mongoose = require('mongoose');
 const Account = require('../models/Account');
 const Transaction = require('../models/Transaction');
 const { AppError } = require('../utils/errors');
@@ -91,10 +92,66 @@ async function setBalance(userId, account, targetPaise) {
   });
 }
 
+/** What a set of transactions did to one account: money in minus money out. */
+async function sumMovements(userId, accountId, match) {
+  const account = { $eq: ['$accountId', accountId] };
+  const [result] = await Transaction.aggregate([
+    { $match: { userId, deletedAt: null, ...match, $or: [{ accountId }, { toAccountId: accountId }] } },
+    { $group: { _id: null, total: { $sum: { $cond: [
+      { $or: [{ $and: [account, { $eq: ['$direction', 'in'] }] }, { $eq: ['$toAccountId', accountId] }] },
+      '$amountPaise', { $multiply: ['$amountPaise', -1] }
+    ] } } } }
+  ]);
+  return result?.total || 0;
+}
+
+const getChangeFrom = (userId, accountId, transactionIds) => sumMovements(userId, accountId, { _id: { $in: transactionIds } });
+
+const getBalanceOn = async (userId, account, date) =>
+  account.openingBalancePaise + await sumMovements(userId, account._id, { transactionDate: { $lte: date } });
+
+/** Moves the opening balance, keeping the old value. Refuses if it changed since it was read. */
+async function changeOpening(account, differencePaise, reason, extra = {}) {
+  const result = await Account.updateOne(
+    { _id: account._id, userId: account.userId, openingBalancePaise: account.openingBalancePaise },
+    {
+      $set: { openingBalancePaise: account.openingBalancePaise + differencePaise, ...extra },
+      $push: { openingHistory: { at: new Date(), reason, beforePaise: account.openingBalancePaise } }
+    }
+  );
+  if (!result.matchedCount) throw new AppError(409, 'This balance was just changed elsewhere. Reload and try again.');
+}
+
+/** The balance you typed already included these older payments, so importing them must not change it. */
+async function keepBalance(userId, accountId, importId, transactionIds) {
+  const account = await Account.findOne({ _id: accountId, userId }).lean();
+  const total = await getChangeFrom(userId, accountId, transactionIds);
+  const difference = total - (account.alreadyCounted?.[String(importId)] || 0);
+  if (difference) await changeOpening(account, -difference, 'Imported payments were already counted', { [`alreadyCounted.${importId}`]: total });
+}
+
+/** Makes the balance on the statement's last day equal the one the bank printed. */
+async function matchStatement(userId, accountId, { date, balancePaise }) {
+  const account = await Account.findOne({ _id: accountId, userId }).lean();
+  await changeOpening(account, balancePaise - await getBalanceOn(userId, account, date), `Matched to the statement of ${date}`);
+}
+
+async function listAccounts(userId) {
+  await getDefaultAccounts(userId);
+  const [accounts, balances] = await Promise.all([Account.find({ userId }).sort({ createdAt: 1, _id: 1 }).lean(), getBalances(userId)]);
+  return accounts.map((a) => ({ ...a, balancePaise: balances.get(String(a._id)) }));
+}
+
+const createAccount = (userId, fields) => Account.create({ ...fields, userId });
+
 async function requireOwnAccounts(userId, ids) {
   const wanted = [...new Set(ids.filter(Boolean).map(String))];
+  if (!wanted.every((id) => mongoose.isValidObjectId(id))) throw new AppError(404, 'Account not found');
   const found = await Account.countDocuments({ userId, _id: { $in: wanted } });
   if (found !== wanted.length) throw new AppError(404, 'Account not found');
 }
 
-module.exports = { DEFAULT_ACCOUNTS, getDefaultAccounts, getBalances, getCashAndBank, setBalance, requireOwnAccounts };
+module.exports = {
+  DEFAULT_ACCOUNTS, getDefaultAccounts, listAccounts, createAccount, getBalances, getCashAndBank, getBalanceOn, getChangeFrom,
+  setBalance, keepBalance, matchStatement, requireOwnAccounts
+};

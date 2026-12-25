@@ -40,7 +40,35 @@ All protected routes require header: `Authorization: Bearer <token>`.
 
 `amount` is in rupees with at most 2 decimals. `date` is the day it happened, `YYYY-MM-DD`; it is required and never guessed. Create, update and delete also return `cashAmount`, `bankAmount` and, if a balance is below zero, a `warning`. If someone else changed the record first, an update or delete returns 409.
 
+Other kinds: send `kind` (`transfer`, `refund`, `reversal`, `interest`, `investment`, `loan_payment`, `credit_card_payment`) in place of `type`. Use `accountId` for an exact account in place of `paymentType`, `toAccountId` for the receiving account of a transfer or card payment, and `direction` (`in` or `out`) for a reversal.
+
 Categories: `Groceries`, `Petrol`, `Merchant`, `People`, `Other`.
+
+---
+
+## Accounts (auth required)
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| GET | `/api/accounts` | Every account with its current balance. |
+| POST | `/api/accounts` | Add one. Body: `{ name, type, balance? }`. Types: `cash`, `savings`, `salary`, `credit_card`, `other`. For a credit card, `balance` is what you owe. |
+
+---
+
+## Imports (auth required)
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| POST | `/api/imports` | Read a file. Form data: `accountId` and `file` (10 MB at most), or `text`; `password` for a locked PDF. Saves no transactions. A locked file returns 422 with `code: "PASSWORD_NEEDED"` or `"WRONG_PASSWORD"`. |
+| GET | `/api/imports` | Import history with counts per status. |
+| GET | `/api/imports/:id` | One import with its rows. Each row lists its open `questions`. |
+| PUT | `/api/imports/:id/rows` | Correct or answer rows. Body: `{ rowIds, change?, confirm?, skip? }`. `change` accepts `amount`, `date`, `side`, `kind`, `counterparty`, `category`, `subcategory`, `paymentMethod`, `notes`, `otherAccountId`, `linkedTransactionId`. `confirm` lists question codes answered with "it is correct". |
+| PUT | `/api/imports/:id/date-order` | `{ order: "dmy" \| "mdy" }` for the whole file. |
+| POST | `/api/imports/:id/save` | Save rows that have no open question. Body: `{ rowIds? }`. Safe to repeat. |
+| POST | `/api/imports/:id/rows/:rowId/join-transfer` | The row is the other half of a saved payment between your accounts. |
+| GET | `/api/imports/:id/rows/:rowId/originals` | Earlier payments a refund or reversal may belong to. |
+| POST | `/api/imports/:id/balance` | `{ choice: "before" \| "statement" }`: which balance is right after the import. |
+| DELETE | `/api/imports/:id` | Throw away unsaved rows. Saved transactions stay. |
 
 ---
 

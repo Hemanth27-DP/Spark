@@ -20,7 +20,9 @@ function parseRupees(value, label = 'Amount', { allowZero = false } = {}) {
 
 const toRupees = (paise) => paise / 100;
 
+const formatRupees = (paise) => '₹' + toRupees(paise).toLocaleString('en-IN', { minimumFractionDigits: paise % 100 ? 2 : 0 });
+
 // Only for old records, which were stored as decimal rupees
 const legacyRupeesToPaise = (rupees) => Math.round(Number(rupees || 0) * 100);
 
-module.exports = { parseRupees, toRupees, legacyRupeesToPaise };
+module.exports = { parseRupees, toRupees, formatRupees, legacyRupeesToPaise };

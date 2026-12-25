@@ -5,6 +5,7 @@
   const ICONS = {
     dashboard: '<svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z" /></svg>',
     add: '<svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" /></svg>',
+    upload: '<svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M12 16V4m0 0L8 8m4-4l4 4" /></svg>',
     list: '<svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" /></svg>',
     chart: '<svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" /></svg>',
     profile: '<svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" /></svg>',
@@ -19,32 +20,27 @@
     chevronUp: '<svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 transition-transform duration-200" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 15l7-7 7 7" /></svg>',
   };
 
-  function navItem(href, label, icon, active) {
-    const a = document.createElement('a');
-    a.href = href;
-    a.className = 'nav-link flex items-center gap-3 px-3 py-2.5 rounded-lg text-slate-300 hover:bg-slate-800 hover:text-white transition-all duration-200 group ' + (active ? 'text-blue-400 bg-blue-500/10' : '');
-    a.innerHTML = `<span class="opacity-80 group-hover:opacity-100">${ICONS[icon] || ''}</span>${label}`;
-    return a;
-  }
+  // One list for every page. Add a page here and it appears everywhere.
+  const PAGES = [
+    { href: 'index.html', label: 'Dashboard', icon: 'dashboard' },
+    { href: 'add-transaction.html', label: 'Add Transaction', icon: 'add' },
+    { href: 'import.html', label: 'Import', icon: 'upload' },
+    { href: 'transactions.html', label: 'Transactions', icon: 'list', also: 'edit-transaction.html' },
+    { href: 'breakdown.html', label: 'Category Breakdown', icon: 'chart' },
+    { href: 'profile.html', label: 'Profile', icon: 'profile' }
+  ];
 
-  function renderSidebar(activePage) {
-    const sidebar = document.getElementById('app-sidebar');
-    if (!sidebar) return;
-    const pages = [
-      { href: 'index.html', label: 'Dashboard', icon: 'dashboard' },
-      { href: 'add-transaction.html', label: 'Add Transaction', icon: 'add' },
-      { href: 'transactions.html', label: 'Transactions', icon: 'list' },
-      { href: 'breakdown.html', label: 'Category Breakdown', icon: 'chart' },
-      { href: 'profile.html', label: 'Profile', icon: 'profile' },
-    ];
-    const nav = sidebar.querySelector('nav') || document.createElement('nav');
-    nav.className = 'p-2 flex-1 space-y-1';
-    nav.innerHTML = '';
-    pages.forEach(p => {
-      nav.appendChild(navItem(p.href, p.label, p.icon, activePage === p.href.replace('.html', '')));
-    });
-    if (!sidebar.querySelector('nav')) sidebar.insertBefore(nav, sidebar.querySelector('.sidebar-footer') || sidebar.children[sidebar.children.length - 1]);
+  function renderNavigation() {
+    const nav = document.querySelector('body > aside nav');
+    if (!nav) return;
+    const current = window.location.pathname.split('/').pop() || 'index.html';
+    nav.innerHTML = PAGES.map(function (page) {
+      const active = current === page.href || current === page.also;
+      const look = active ? 'text-blue-400 bg-blue-500/10' : 'text-slate-300 hover:bg-slate-800 hover:text-white';
+      return `<a href="${page.href}" ${active ? 'aria-current="page"' : ''} class="flex items-center gap-3 px-3 py-2.5 rounded-lg ${look} transition-all duration-200">${ICONS[page.icon]}${page.label}</a>`;
+    }).join('');
   }
+  if (typeof document !== 'undefined') renderNavigation();
 
   function cardSkeleton() {
     return `<div class="bg-slate-800/50 border border-slate-700 rounded-xl p-4 animate-pulse">
@@ -61,7 +57,6 @@
   }
 
   global.ICONS = ICONS;
-  global.renderSidebar = renderSidebar;
   global.cardSkeleton = cardSkeleton;
   global.listSkeleton = listSkeleton;
 })(typeof window !== 'undefined' ? window : this);

@@ -29,6 +29,21 @@
     return now.getFullYear() + '-' + pad(now.getMonth() + 1) + '-' + pad(now.getDate());
   }
 
+  function formatMoney(n) {
+    return '₹' + Number(n).toLocaleString('en-IN', { minimumFractionDigits: Number.isInteger(Number(n)) ? 0 : 2, maximumFractionDigits: 2 });
+  }
+
+  // '2025-11-15' -> '15 Nov 2025'. The date has no time zone, so none is applied.
+  function formatDate(date) {
+    return new Date(date + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+  }
+
+  // What each kind of transaction is called on screen
+  const KIND_LABELS = {
+    expense: 'Expense', income: 'Income', transfer: 'Transfer between my accounts', refund: 'Refund', reversal: 'Reversed payment', interest: 'Interest received',
+    investment: 'Investment', loan_payment: 'Loan payment', credit_card_payment: 'Credit card bill', adjustment: 'Balance adjustment'
+  };
+
   function showToast(type, message) {
     const container = ensureToastContainer();
     const toast = document.createElement('div');
@@ -110,6 +125,9 @@
 
   global.escapeHtml = escapeHtml;
   global.localToday = localToday;
+  global.formatMoney = formatMoney;
+  global.formatDate = formatDate;
+  global.KIND_LABELS = KIND_LABELS;
   global.showToast = showToast;
   global.openModal = openModal;
   global.closeModal = closeModal;

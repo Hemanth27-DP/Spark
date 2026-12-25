@@ -46,7 +46,8 @@
       totalIncEl.textContent = formatMoney(data.totalIncome);
 
       const summary = data.categorySummary || {};
-      categoryCardsEl.innerHTML = categories.map(cat => {
+      const shown = summary['Needs Review'] ? categories.concat('Needs Review') : categories;
+      categoryCardsEl.innerHTML = shown.map(cat => {
         const total = summary[cat] || 0;
         return `<a href="breakdown.html?category=${encodeURIComponent(cat)}" class="block p-4 bg-slate-800/50 border border-slate-700 rounded-xl hover:border-blue-500/50 hover:shadow-lg hover:shadow-blue-500/5 hover:-translate-y-0.5 transition-all duration-300 group">
           <div class="font-medium text-slate-200 group-hover:text-white transition-colors">${cat}</div>

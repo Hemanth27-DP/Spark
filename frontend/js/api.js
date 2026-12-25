@@ -59,6 +59,14 @@ async function apiDelete(path) {
   return data;
 }
 
+// Sends a file. The browser sets the content type itself, so it must not be set here.
+async function apiUpload(path, formData) {
+  const res = await fetch(`${API_BASE}${path}`, { method: 'POST', headers: { Authorization: 'Bearer ' + getToken() }, body: formData });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw Object.assign(new Error(data.message || 'Upload failed'), { code: data.code });
+  return data;
+}
+
 function isLoggedIn() {
   return !!getToken();
 }

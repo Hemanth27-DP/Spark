@@ -20,6 +20,7 @@ backend/
   controllers/      read the request, call a service, send the answer
   services/         the money rules: recording, balances, reports, migration
   models/           database structure (User, Account, Transaction)
+  importing/        reads files into transactions, in a separate thread
   utils/            exact money and calendar dates
   scripts/          npm run migrate
   test/             npm test
@@ -34,11 +35,24 @@ frontend/           pages, scripts and styles
 - **Nothing is silently lost.** An edit keeps the previous values, and a deleted transaction is hidden and no longer counted, not erased.
 - **Correcting a balance** adds a visible "Balance adjustment" once the account has transactions.
 
+## How importing works
+
+Upload a PDF, Excel or CSV statement, or paste text such as a bank SMS.
+
+1. **Read.** The file is recognised by its contents and its columns by their meaning ("Withdrawal" and "Debit" both mean money out), so no bank is hardcoded. Reading happens in a separate thread with a time and memory limit.
+2. **Check.** Where the statement prints a running balance, each amount is checked against it.
+3. **Ask.** Spark asks about anything unclear: a missing amount, 05/11 that could be November or May, a possible duplicate, ATM cash, refunds, card bills. It never fills a gap itself.
+4. **Approve.** Nothing counts until you save it. Each transaction keeps the date it happened; the upload date is stored separately.
+
+Files and their passwords are used once in memory. They are not written to disk, stored, logged or sent anywhere. The text of the transactions found is stored so you can review it; "Throw away what is not saved" deletes it.
+
+**Balances.** Importing old payments changes the calculated balance. After saving, choose the balance that is right: the one from before the import, or the one printed on the statement.
+
 ## Setup
 
 ### Prerequisites
 
-- Node.js 20.19 or newer
+- Node.js 22.13 or newer (the PDF reader needs it; check with `node --version`)
 - MongoDB (local or Atlas)
 
 ### Backend
@@ -100,6 +114,8 @@ To use another MongoDB, set `TEST_MONGODB_URI`.
 - **Auth:** Register, login, JWT. All expense/transaction data is per user.
 - **Dashboard:** Cash & bank balance, total expenses, total income, monthly filter, category summary.
 - **Transactions:** Add **income** or **expense** (category, subcategory, payment type, date, notes). Full CRUD; list supports month/year filter.
+- **Import:** PDF (also locked ones), .xlsx, .xls, CSV and pasted text, with review, duplicate warnings and history.
+- **Accounts:** Add more bank accounts and credit cards for imports.
 - **Monthly view:** Select month/year to see that month’s totals and balance.
 - **Category breakdown:** Per category: Cash total, Bank total, and subcategory breakdown under each.
 - **Profile:** Update name/email, change password, set cash/bank balance, delete account.
@@ -113,3 +129,5 @@ See **backend/API.md** for full endpoint list (auth, profile, transactions, dash
 - **User:** name, email, password (hashed)
 - **Account:** name, type, opening balance. Every user starts with Cash and Bank.
 - **Transaction:** kind, amount in paise, date, account, category, subcategory, person or merchant, notes, source, history
+- **Import:** one uploaded file: name, account, what was found. Not the file itself.
+- **ImportRow:** one transaction waiting for approval, with the values read and your corrections

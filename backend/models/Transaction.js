@@ -39,6 +39,9 @@ const transactionSchema = new mongoose.Schema({
   importedAt: Date,
   originalNarration: { type: String, maxlength: 2000 }, // exact words from the statement
   reference: { type: String, trim: true, maxlength: 100 }, // UTR or bank reference
+  upiId: { type: String, trim: true, lowercase: true, maxlength: 200 },
+  balanceAfterPaise: Number, // the running balance printed on the statement
+  importId: { type: ObjectId, ref: 'Import' },
   fingerprint: { type: String, maxlength: 128 }, // same fingerprint = same statement row
 
   // Audit trail. Kept inside the record so a change and its history are saved together or not at all.
@@ -67,6 +70,7 @@ transactionSchema.pre('validate', function () {
 });
 
 transactionSchema.index({ userId: 1, transactionDate: -1, _id: -1 });
+transactionSchema.index({ userId: 1, importId: 1 }, { partialFilterExpression: { importId: { $exists: true } } });
 // The database itself refuses to store the same imported row twice
 transactionSchema.index(
   { userId: 1, accountId: 1, fingerprint: 1 },

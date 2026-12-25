@@ -1,13 +1,15 @@
 /**
- * Edit transaction: dynamic form (expense vs income), senderName, validation, toast, loading
+ * Edit any transaction except a balance adjustment.
  */
 (function () {
-  const params = new URLSearchParams(window.location.search);
-  const id = params.get('id');
+  if (!requireAuth()) return;
+  const id = new URLSearchParams(window.location.search).get('id');
   const container = document.getElementById('form-container');
   const messageEl = document.getElementById('form-message');
+  const FIELD = 'w-full px-4 py-2.5 bg-slate-900 border border-slate-600 rounded-lg text-white focus:ring-2 focus:ring-blue-500';
+  const CATEGORIES = ['Groceries', 'Petrol', 'Merchant', 'People', 'Other'];
+  const MOVES = ['transfer', 'credit_card_payment'];
 
-  if (!requireAuth()) return;
   if (!id) {
     window.location.href = 'transactions.html';
     return;
@@ -21,143 +23,70 @@
   function showMessage(text, isError) {
     messageEl.textContent = text;
     messageEl.className = 'mb-4 p-3 rounded-lg text-sm ' + (isError ? 'bg-red-500/20 text-red-400' : 'bg-green-500/20 text-green-400');
-    messageEl.classList.remove('hidden');
   }
 
-  function toggleEditFieldsByType() {
-    const typeSelect = document.getElementById('type');
-    const expenseFields = document.getElementById('edit-expense-fields');
-    const incomeFields = document.getElementById('edit-income-fields');
-    const categorySelect = document.getElementById('category');
-    const senderNameInput = document.getElementById('senderName');
-    if (!typeSelect || !expenseFields || !incomeFields) return;
-    const isExpense = typeSelect.value === 'expense';
-    if (isExpense) {
-      expenseFields.classList.remove('hidden');
-      incomeFields.classList.add('hidden');
-      categorySelect.setAttribute('required', 'required');
-      if (senderNameInput) senderNameInput.removeAttribute('required');
-    } else {
-      expenseFields.classList.add('hidden');
-      incomeFields.classList.remove('hidden');
-      categorySelect.removeAttribute('required');
-      if (senderNameInput) senderNameInput.setAttribute('required', 'required');
+  const option = (value, label, selected) => `<option value="${escapeHtml(value)}" ${selected ? 'selected' : ''}>${escapeHtml(label)}</option>`;
+  const field = (id, label, control) => `<div data-field="${id}"><label for="${id}" class="block text-sm font-medium text-slate-300 mb-1">${label}</label>${control}</div>`;
+
+  // Shows only the fields that make sense for the chosen kind
+  function showFields() {
+    const kind = document.getElementById('kind').value;
+    const show = (name, visible) => container.querySelector(`[data-field="${name}"]`).classList.toggle('hidden', !visible);
+    const isMove = MOVES.includes(kind);
+    show('toAccountId', isMove);
+    show('direction', kind === 'reversal');
+    show('category', !isMove && kind !== 'income' && kind !== 'interest');
+    show('subcategory', !isMove && kind !== 'income' && kind !== 'interest');
+    show('counterparty', !isMove);
+    container.querySelector('label[for="counterparty"]').textContent = kind === 'income' ? 'Sender Name *' : 'Person or shop';
+    container.querySelector('label[for="accountId"]').textContent = isMove ? 'From account *' : 'Account *';
+  }
+
+  function render(t, accounts) {
+    const kinds = Object.keys(KIND_LABELS).filter((k) => k !== 'adjustment');
+    const accountOptions = (selected) => accounts.map((a) => option(a._id, a.name, a._id === selected)).join('');
+    container.innerHTML = `<form id="edit-form" class="space-y-4">
+      ${field('kind', 'What is it? *', `<select id="kind" class="${FIELD}">${kinds.map((k) => option(k, KIND_LABELS[k], k === t.type)).join('')}</select>`)}
+      ${field('amount', 'Amount (₹) *', `<input type="number" id="amount" value="${t.amount}" min="0.01" step="0.01" required class="${FIELD}">`)}
+      ${field('direction', 'Which way did the money go? *', `<select id="direction" class="${FIELD}">${option('in', 'It came back to me', t.direction === 'in')}${option('out', 'It was taken back', t.direction === 'out')}</select>`)}
+      ${field('counterparty', 'Person or shop', `<input type="text" id="counterparty" maxlength="200" value="${escapeHtml(t.counterparty)}" class="${FIELD}">`)}
+      ${field('category', 'Category *', `<select id="category" class="${FIELD}">${option('', 'Select category', !t.category)}${CATEGORIES.map((c) => option(c, c, c === t.category)).join('')}</select>`)}
+      ${field('subcategory', 'Subcategory (optional)', `<input type="text" id="subcategory" maxlength="100" value="${escapeHtml(t.subcategory)}" class="${FIELD}">`)}
+      ${field('accountId', 'Account *', `<select id="accountId" class="${FIELD}">${accountOptions(t.accountId)}</select>`)}
+      ${field('toAccountId', 'To account *', `<select id="toAccountId" class="${FIELD}">${option('', 'Choose an account', !t.toAccountId)}${accountOptions(t.toAccountId)}</select>`)}
+      ${field('date', 'Date *', `<input type="date" id="date" value="${t.date}" required class="${FIELD}">`)}
+      ${field('notes', 'Notes (optional)', `<textarea id="notes" rows="2" maxlength="1000" class="${FIELD} resize-none">${escapeHtml(t.notes)}</textarea>`)}
+      ${t.source === 'import' ? `<p class="text-xs text-slate-500 break-words">Imported on ${new Date(t.importedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}. Original description: ${escapeHtml(t.originalNarration || 'none')}${t.reference ? ' · Ref ' + escapeHtml(t.reference) : ''}</p>` : ''}
+      <button type="submit" id="btn-submit" class="w-full py-2.5 bg-blue-600 hover:bg-blue-500 text-white font-semibold rounded-lg transition">Save changes</button>
+    </form>`;
+    document.getElementById('kind').addEventListener('change', showFields);
+    document.getElementById('edit-form').addEventListener('submit', submit);
+    showFields();
+  }
+
+  async function submit(e) {
+    e.preventDefault();
+    const body = {};
+    for (const name of ['kind', 'amount', 'direction', 'counterparty', 'category', 'subcategory', 'accountId', 'toAccountId', 'date', 'notes']) {
+      body[name] = document.getElementById(name).value.trim();
     }
-  }
-
-  async function loadTransaction() {
+    setLoading('btn-submit', true);
     try {
-      const { data } = await apiGet('/api/transactions/' + id);
-      const t = data.transaction;
-      const dateStr = t.date;
-      container.innerHTML = `
-        <form id="edit-form" class="space-y-4">
-          <div>
-            <label class="block text-sm font-medium text-slate-300 mb-1">Type *</label>
-            <select id="type" name="type" required class="w-full px-4 py-2.5 bg-slate-900 border border-slate-600 rounded-lg text-white focus:ring-2 focus:ring-blue-500">
-              <option value="expense" ${t.type === 'expense' ? 'selected' : ''}>Expense</option>
-              <option value="income" ${t.type === 'income' ? 'selected' : ''}>Income</option>
-            </select>
-          </div>
-          <div>
-            <label for="amount" class="block text-sm font-medium text-slate-300 mb-1">Amount (₹) *</label>
-            <input type="number" id="amount" value="${t.amount}" min="0.01" step="0.01" required class="w-full px-4 py-2.5 bg-slate-900 border border-slate-600 rounded-lg text-white focus:ring-2 focus:ring-blue-500">
-          </div>
-          <div id="edit-expense-fields" class="space-y-4 ${t.type === 'income' ? 'hidden' : ''}">
-            <div>
-              <label for="category" class="block text-sm font-medium text-slate-300 mb-1">Category *</label>
-              <select id="category" name="category" class="w-full px-4 py-2.5 bg-slate-900 border border-slate-600 rounded-lg text-white focus:ring-2 focus:ring-blue-500">
-                <option value="">Select category</option>
-                <option value="Groceries" ${t.category === 'Groceries' ? 'selected' : ''}>Groceries</option>
-                <option value="Petrol" ${t.category === 'Petrol' ? 'selected' : ''}>Petrol</option>
-                <option value="Merchant" ${t.category === 'Merchant' ? 'selected' : ''}>Merchant</option>
-                <option value="People" ${t.category === 'People' ? 'selected' : ''}>People</option>
-                <option value="Other" ${t.category === 'Other' ? 'selected' : ''}>Other</option>
-              </select>
-            </div>
-            <div>
-              <label for="subcategory" class="block text-sm font-medium text-slate-300 mb-1">Subcategory (optional)</label>
-              <input type="text" id="subcategory" value="${escapeHtml(t.subcategory)}" class="w-full px-4 py-2.5 bg-slate-900 border border-slate-600 rounded-lg text-white focus:ring-2 focus:ring-blue-500">
-            </div>
-          </div>
-          <div id="edit-income-fields" class="${t.type === 'expense' ? 'hidden' : ''}">
-            <div>
-              <label for="senderName" class="block text-sm font-medium text-slate-300 mb-1">Sender Name *</label>
-              <input type="text" id="senderName" value="${escapeHtml(t.senderName)}" class="w-full px-4 py-2.5 bg-slate-900 border border-slate-600 rounded-lg text-white focus:ring-2 focus:ring-blue-500">
-            </div>
-          </div>
-          <div>
-            <label for="paymentType" class="block text-sm font-medium text-slate-300 mb-1">Payment type *</label>
-            <select id="paymentType" name="paymentType" required class="w-full px-4 py-2.5 bg-slate-900 border border-slate-600 rounded-lg text-white focus:ring-2 focus:ring-blue-500">
-              <option value="cash" ${t.paymentType === 'cash' ? 'selected' : ''}>Cash</option>
-              <option value="bank" ${t.paymentType === 'bank' ? 'selected' : ''}>Bank</option>
-            </select>
-          </div>
-          <div>
-            <label for="date" class="block text-sm font-medium text-slate-300 mb-1">Date *</label>
-            <input type="date" id="date" value="${dateStr}" required class="w-full px-4 py-2.5 bg-slate-900 border border-slate-600 rounded-lg text-white focus:ring-2 focus:ring-blue-500">
-          </div>
-          <div>
-            <label for="notes" class="block text-sm font-medium text-slate-300 mb-1">Notes (optional)</label>
-            <textarea id="notes" rows="2" class="w-full px-4 py-2.5 bg-slate-900 border border-slate-600 rounded-lg text-white resize-none focus:ring-2 focus:ring-blue-500">${escapeHtml(t.notes)}</textarea>
-          </div>
-          <button type="submit" id="btn-submit" class="w-full py-2.5 bg-blue-600 hover:bg-blue-500 text-white font-semibold rounded-lg transition">Save changes</button>
-        </form>
-      `;
-
-      document.getElementById('type').addEventListener('change', toggleEditFieldsByType);
-      toggleEditFieldsByType();
-
-      document.getElementById('edit-form').addEventListener('submit', async function (e) {
-        e.preventDefault();
-        const amount = parseFloat(document.getElementById('amount').value);
-        const type = document.getElementById('type').value;
-        const category = document.getElementById('category').value.trim();
-        const subcategory = document.getElementById('subcategory').value.trim();
-        const senderName = document.getElementById('senderName').value.trim();
-        const paymentType = document.getElementById('paymentType').value;
-        const date = document.getElementById('date').value;
-        const notes = document.getElementById('notes').value.trim();
-
-        if (!amount || amount <= 0) {
-          showMessage('Enter a valid amount.', true);
-          return;
-        }
-        if (type === 'expense' && !category) {
-          showMessage('Category is required for expense.', true);
-          return;
-        }
-        if (type === 'income' && !senderName) {
-          showMessage('Sender name is required for income.', true);
-          return;
-        }
-
-        const body = { amount, type, paymentType, date, notes };
-        if (type === 'expense') {
-          body.category = category || 'Other';
-          body.subcategory = subcategory;
-        } else {
-          body.senderName = senderName;
-        }
-
-        setLoading('btn-submit', true);
-        try {
-          await apiPut('/api/transactions/' + id, body);
-          if (typeof showToast === 'function') showToast('success', 'Transaction updated.');
-          showMessage('Transaction updated.');
-          setTimeout(function () { window.location.href = 'transactions.html'; }, 800);
-        } catch (err) {
-          showMessage(err.message || 'Update failed.', true);
-          if (typeof showToast === 'function') showToast('error', err.message);
-        } finally {
-          setLoading('btn-submit', false);
-        }
-      });
+      await apiPut('/api/transactions/' + id, body);
+      showToast('success', 'Transaction updated.');
+      const [year, month] = body.date.split('-');
+      setTimeout(function () { window.location.href = `transactions.html?month=${Number(month)}&year=${year}`; }, 800);
     } catch (err) {
-      container.innerHTML = '<p class="text-red-400">Transaction not found or failed to load.</p>';
-      if (typeof showToast === 'function') showToast('error', err.message || 'Failed to load.');
+      showMessage(err.message || 'Update failed.', true);
+    } finally {
+      setLoading('btn-submit', false);
     }
   }
 
-  loadTransaction();
+  Promise.all([apiGet('/api/transactions/' + encodeURIComponent(id)), apiGet('/api/accounts')])
+    .then(([tx, accounts]) => render(tx.data.transaction, accounts.data.accounts))
+    .catch(function (err) {
+      container.innerHTML = '<p class="text-red-400">Transaction not found or failed to load.</p>';
+      showToast('error', err.message);
+    });
 })();

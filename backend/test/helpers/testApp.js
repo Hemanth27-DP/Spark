@@ -10,6 +10,8 @@ const mongoose = require('mongoose');
 const app = require('../../app');
 const Account = require('../../models/Account');
 const Transaction = require('../../models/Transaction');
+const Import = require('../../models/Import');
+const ImportRow = require('../../models/ImportRow');
 const User = require('../../models/User');
 
 const PASSWORD = 'secret1';
@@ -22,7 +24,7 @@ function useTestApp() {
       dbName: `spark_test_${crypto.randomBytes(6).toString('hex')}`,
       serverSelectionTimeoutMS: 5000
     });
-    await Promise.all([Account.init(), Transaction.init(), User.init()]);
+    await Promise.all([Account.init(), Transaction.init(), Import.init(), ImportRow.init(), User.init()]);
     server = await new Promise((resolve) => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });
     base = `http://127.0.0.1:${server.address().port}`;
   });
@@ -42,6 +44,14 @@ async function request(method, path, body, token) {
   return { status: res.status, body: await res.json() };
 }
 
+async function sendFile(path, { file, name = 'statement.csv', ...fields }, token) {
+  const form = new FormData();
+  for (const [key, value] of Object.entries(fields)) form.append(key, value);
+  if (file) form.append('file', new Blob([file]), name);
+  const res = await fetch(base + path, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: form });
+  return { status: res.status, body: await res.json() };
+}
+
 async function newUser() {
   const email = `${crypto.randomUUID()}@example.test`;
   const { body } = await request('POST', '/api/auth/register', { email, password: PASSWORD });
@@ -52,6 +62,12 @@ async function newUser() {
     ...(type === 'income' ? { senderName: 'Someone' } : { category: 'Other' }), ...extra
   });
   return {
+    accounts: async () => (await call('GET', '/api/accounts')).body.data.accounts,
+    // Uploads into the default bank account unless told otherwise
+    upload: async (fields) => {
+      const accountId = fields.accountId || (await call('GET', '/api/accounts')).body.data.accounts.find((a) => a.name === 'Bank')._id;
+      return sendFile('/api/imports', { ...fields, accountId }, token);
+    },
     id: new mongoose.Types.ObjectId(user._id), email, call,
     income: add('income'), expense: add('expense'),
     dashboard: async (query = '') => (await call('GET', `/api/dashboard${query}`)).body.data,

@@ -16,6 +16,8 @@ const connectDB = require('./config/db');
 const app = require('./app');
 const Account = require('./models/Account');
 const Transaction = require('./models/Transaction');
+const Import = require('./models/Import');
+const ImportRow = require('./models/ImportRow');
 const { countUnmigratedUsers } = require('./services/migrationService');
 
 const PORT = process.env.PORT || 5000;
@@ -35,7 +37,7 @@ async function start() {
   }
 
   // The unique indexes protect against duplicates, so they must exist before any request
-  await Promise.all([Account.init(), Transaction.init()]);
+  await Promise.all([Account.init(), Transaction.init(), Import.init(), ImportRow.init()]);
   app.listen(PORT, () => console.log(`Server running on http://localhost:${PORT}`));
 }
 
