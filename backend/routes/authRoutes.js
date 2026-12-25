@@ -1,13 +1,16 @@
 /**
- * Auth API routes - register, login, me (no auth for register/login)
+ * Auth API routes - sign up (register, verify, resend), login, me (only me needs a token)
  */
 const express = require('express');
-const { register, login, me } = require('../controllers/authController');
+const { register, verify, resend, login, me } = require('../controllers/authController');
 const { auth } = require('../middleware/auth');
+const { signupEmailLimit, signupCodeLimit } = require('../middleware/rateLimits');
 
 const router = express.Router();
 
-router.post('/auth/register', register);
+router.post('/auth/register', signupEmailLimit, register);
+router.post('/auth/resend', signupEmailLimit, resend);
+router.post('/auth/verify', signupCodeLimit, verify);
 router.post('/auth/login', login);
 router.get('/auth/me', auth, me);
 
