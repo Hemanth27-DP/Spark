@@ -21,6 +21,7 @@ const importRowSchema = new mongoose.Schema({
     transactionDate: String,
     transactionTime: String,
     otherAccountId: { type: ObjectId, ref: 'Account' }, // the other account of a transfer
+    personId: { type: ObjectId, ref: 'Person' },
     counterparty: { type: String, maxlength: 200 },
     upiId: { type: String, maxlength: 200 },
     reference: { type: String, maxlength: 100 },
@@ -30,6 +31,9 @@ const importRowSchema = new mongoose.Schema({
     notes: { type: String, maxlength: 1000 },
     linkedTransactionId: { type: ObjectId, ref: 'Transaction' }
   },
+  remember: { type: Boolean, default: false }, // the user wants this name and category used next time
+  remembered: { type: String, enum: ['person', 'rule', null], default: null }, // filled in from memory
+  personMatch: { type: Mixed, default: null }, // someone already known who may be the same person
   confirmed: [String], // questions the user has answered
   match: { type: Mixed, default: null }, // a saved transaction this may repeat, or be the other half of
   fingerprint: { type: String, required: true },

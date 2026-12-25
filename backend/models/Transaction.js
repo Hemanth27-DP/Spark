@@ -30,6 +30,7 @@ const transactionSchema = new mongoose.Schema({
   category: text(100),
   subcategory: text(100),
   counterparty: text(200), // the person or merchant on the other side
+  personId: { type: ObjectId, ref: 'Person' }, // set once the user has said who this is
   paymentMethod: { type: String, enum: ['cash', 'bank_transfer', 'upi', 'debit_card', 'credit_card', 'other'] },
   notes: text(1000),
   linkedTransactionId: { type: ObjectId, ref: 'Transaction', default: null }, // the original of a refund or reversal

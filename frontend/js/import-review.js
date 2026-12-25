@@ -35,6 +35,7 @@
       case 'otherAccount': return `<select class="${FIELD} !w-52" data-answer="otherAccount" aria-label="${escapeHtml(question.text)}">${accountOptions(state.accounts, state.import.accountId)}</select>`
         + button(YES, 'enter', 'OK', { code }) + button(PLAIN, 'add-account', 'Add an account');
       case 'person': return `<input type="text" maxlength="200" class="${FIELD} !w-52" data-answer="person" placeholder="e.g. Rahul" aria-label="${escapeHtml(question.text)}">` + button(YES, 'enter', 'OK', { code }) + correct('Leave it blank');
+      case 'samePerson': return button(YES, 'same-person', 'Yes, the same', { person: row.personMatch.personId, code: question.code }) + button(PLAIN, 'other-person', 'No, someone else', { code: question.code });
       case 'duplicate': return button(YES, 'skip', 'Skip it') + correct('Keep both');
       case 'otherHalf': return button(YES, 'join', 'Yes, same money') + correct('No, separate');
       case 'failed': return button(YES, 'skip', 'Skip it') + correct('The money did move');
@@ -71,6 +72,7 @@
         ${label('Paid by', `<select name="paymentMethod" class="${FIELD}">${option('', 'Not known', !row.paymentMethod)}${Object.entries(METHODS).map(([k, v]) => option(k, v, k === row.paymentMethod)).join('')}</select>`)}
         ${label('Note', `<input name="notes" maxlength="1000" value="${escapeHtml(row.notes)}" class="${FIELD}">`)}
       </div>
+      <label class="flex items-center gap-2 mt-3 text-sm text-slate-300"><input type="checkbox" name="remember" class="h-4 w-4" ${row.remember ? 'checked' : ''}> Remember this name and category for next time</label>
       <p class="text-xs text-slate-500 mt-3 break-words">Read from the file: ${escapeHtml(row.narration || 'no description')}${row.reference ? ' · Ref ' + escapeHtml(row.reference) : ''}</p>
       <div class="flex gap-2 mt-3"><button type="submit" class="${YES}">Save changes</button>${button(PLAIN, 'close-edit', 'Cancel')}</div>
     </form>`;
@@ -102,6 +104,7 @@
           <p class="text-xs text-slate-500 truncate mt-1">${escapeHtml(row.narration)}</p>
           <div class="flex flex-wrap items-center gap-2 mt-2">
             <span class="text-xs px-2 py-0.5 rounded-full ${look}" title="${why}">${short}</span>
+            ${row.remembered ? `<span class="text-xs px-2 py-0.5 rounded-full text-violet-200 bg-violet-500/10" title="Filled in from what you confirmed before. Edit it if it is wrong this time.">${row.remembered === 'rule' ? 'From your rule' : 'Remembered'}</span>` : ''}
             ${open ? button('text-xs text-blue-400 hover:underline px-1', 'edit', 'Edit') + button('text-xs text-slate-400 hover:underline px-1', 'skip', 'Skip') : ''}
             ${row.status === 'ready' ? button('text-xs text-blue-400 hover:underline px-1', 'save-one', 'Save this one') : ''}
             ${row.status === 'skipped' ? button('text-xs text-blue-400 hover:underline px-1', 'unskip', 'Bring back') : ''}
@@ -142,6 +145,7 @@
         <select name="category" data-type="${group.type}" data-list="${id}" aria-label="What was it for?" class="${FIELD}">${Categories.options(group.type, '', 'What was it for?')}</select>
         <input name="subcategory" maxlength="100" list="${id}" placeholder="More detail (optional)" aria-label="More detail" class="${FIELD}"><datalist id="${id}"></datalist>
       </div>
+      <label class="flex items-center gap-2 mt-3 text-sm text-slate-300"><input type="checkbox" name="remember" checked class="h-4 w-4"> Remember this for next time</label>
       <button type="submit" class="${YES} mt-3">Use for ${count === 1 ? 'this payment' : `all ${count}`}</button></form>`;
   }
 

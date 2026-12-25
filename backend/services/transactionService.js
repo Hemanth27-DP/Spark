@@ -10,7 +10,7 @@ const { AppError } = require('../utils/errors');
 const { requireOwnAccounts } = require('./accountService');
 
 const EDITABLE = ['kind', 'direction', 'amountPaise', 'accountId', 'toAccountId', 'transactionDate', 'transactionTime',
-  'category', 'subcategory', 'counterparty', 'paymentMethod', 'notes', 'linkedTransactionId'];
+  'category', 'subcategory', 'counterparty', 'personId', 'paymentMethod', 'notes', 'linkedTransactionId'];
 
 const snapshot = (tx) => Object.fromEntries(EDITABLE.map((key) => [key, tx[key] ?? null]));
 
@@ -55,6 +55,8 @@ async function saveChange(tx, action, set) {
 
 async function update(tx, fields) {
   await requireValidLinks(tx.userId, fields);
+  // A different name may be a different person
+  if (fields.counterparty !== undefined && fields.counterparty !== tx.counterparty) fields = { ...fields, personId: null };
   const candidate = new Transaction({ ...tx.toObject(), ...fields });
   await candidate.validate();
   return saveChange(tx, 'updated', snapshot(candidate));

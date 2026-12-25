@@ -42,6 +42,11 @@ function questionsFor(row) {
   if (!fields.counterparty && NAMED_KINDS.includes(fields.kind) && (extracted.fromPicture || fields.upiId)) {
     ask('person', fields.side === 'in' ? `Who sent you this money${fields.upiId ? ` (${fields.upiId})` : ''}?` : `Who did you pay${fields.upiId ? ` (${fields.upiId})` : ''}?`);
   }
+  if (row.personMatch && !fields.personId) {
+    const known = row.personMatch.known.length ? ` (${row.personMatch.known.join(', ')})` : '';
+    const here = fields.upiId ? ` paid through ${fields.upiId}` : '';
+    ask(`samePerson:${row.personMatch.personId}`, `You already know ${row.personMatch.name}${known}. Is this${here} the same one?`, { samePerson: true });
+  }
   if (fields.side && suggestion) {
     ask('kind', `${suggestion.why} Is it ${KIND_NAMES[suggestion.kind]}?`, { suggestedKind: suggestion.kind, toCash: suggestion.toCash });
   }

@@ -77,13 +77,26 @@ Other kinds: send `kind` (`transfer`, `refund`, `reversal`, `interest`, `investm
 | POST | `/api/imports` | Read a file or picture. Form data: `accountId` and `file` (10 MB at most), or `text`; `password` for a locked PDF. Saves no transactions. A locked file returns 422 with `code: "PASSWORD_NEEDED"` or `"WRONG_PASSWORD"`. |
 | GET | `/api/imports` | Import history with counts per status. |
 | GET | `/api/imports/:id` | One import with its rows. Each row lists its open `questions`. |
-| PUT | `/api/imports/:id/rows` | Correct or answer rows. Body: `{ rowIds, change?, confirm?, skip? }`. `change` accepts `amount`, `date`, `side`, `kind`, `counterparty`, `category`, `subcategory`, `paymentMethod`, `notes`, `otherAccountId`, `linkedTransactionId`. `confirm` lists question codes answered with "it is correct". |
+| PUT | `/api/imports/:id/rows` | Correct or answer rows. Body: `{ rowIds, change?, confirm?, skip?, remember?, personId? }`. `change` accepts `amount`, `date`, `side`, `kind`, `counterparty`, `category`, `subcategory`, `paymentMethod`, `notes`, `otherAccountId`, `linkedTransactionId`. `confirm` lists question codes answered with "it is correct". `remember: true` keeps the name and category for later imports once the row is saved. `personId` says it is someone already known. |
 | PUT | `/api/imports/:id/date-order` | `{ order: "dmy" \| "mdy" }` for the whole file. |
 | POST | `/api/imports/:id/save` | Save rows that have no open question. Body: `{ rowIds? }`. Safe to repeat. |
 | POST | `/api/imports/:id/rows/:rowId/join-transfer` | The row is the other half of a saved payment between your accounts. |
 | GET | `/api/imports/:id/rows/:rowId/originals` | Earlier payments a refund or reversal may belong to. |
 | POST | `/api/imports/:id/balance` | `{ choice: "before" \| "statement" }`: which balance is right after the import. |
 | DELETE | `/api/imports/:id` | Throw away unsaved rows. Saved transactions stay. |
+
+---
+
+## Memory (auth required)
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| GET | `/api/memory` | Your people and shops, rules, and regular payments worked out from saved records. |
+| PUT | `/api/memory/people/:id` | Correct `name`, `expenseCategory`, `expenseSubcategory`, `incomeCategory`, `incomeSubcategory`, or drop one UPI ID or name with `forgetKey`. |
+| POST | `/api/memory/people/:id/join` | `{ otherId }`: both entries are the same person. |
+| DELETE | `/api/memory/people/:id` | Forget the person. Their transactions stay. |
+| POST | `/api/memory/rules` | `{ contains, side: "in" \| "out", counterparty?, category?, subcategory? }`. Used on new imports only. |
+| DELETE | `/api/memory/rules/:id` | Remove a rule. |
 
 ---
 
