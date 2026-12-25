@@ -181,6 +181,16 @@ function readDate(text, order) {
   };
 }
 
+/** A line that holds only the statement's own totals, as in '41973.88 40575.40 6657.52'. */
+function totalsLine(rows) {
+  const total = (side) => rows.reduce((sum, row) => sum + (row.direction === side ? row.amountPaise || 0 : 0), 0);
+  const totals = [total('out'), total('in')];
+  return (line) => {
+    const numbers = line.split(' ').map((part) => parseAmount(part)?.paise);
+    return numbers.length >= 2 && numbers.every((n) => n != null) && totals.every((n) => numbers.includes(n));
+  };
+}
+
 function readStatement(grids, { dateOrder } = {}) {
   const { entries, notUnderstood, foundTable } = readRows(grids);
   const lines = grids.flatMap((g) => g.rows).map((row) => row.map((cell) => cell?.text || '').join(' '));
@@ -190,6 +200,8 @@ function readStatement(grids, { dateOrder } = {}) {
 
   const rows = entries.map((entry) => {
     const { amountPaise, direction, unsure } = readMoney(entry, context);
+    // Banks fill an unused reference with zeros
+    const reference = /[1-9a-z]/i.test(entry.reference) ? entry.reference.replace(/\s+/g, ' ').trim() : '';
     const upi = /@/.test(entry.upiId) ? entry.upiId.toLowerCase() : '';
     return {
       ...(entry.exactDate ? { transactionDate: entry.date, dateText: entry.date } : readDate(entry.date, order)),
@@ -198,16 +210,17 @@ function readStatement(grids, { dateOrder } = {}) {
       balancePaise: signedBalance(entry.balance),
       counterparty: entry.name || (direction === 'in' ? entry.sender : entry.receiver) || '',
       upiId: upi,
-      reference: entry.reference.replace(/\s+/g, ' ').trim(),
+      reference,
       failed: FAILED.test(entry.status),
       narrationParts: entry.narration
     };
   });
   const { newestFirst } = checkBalances(rows);
+  const isTotals = totalsLine(rows);
 
   return {
     foundTable,
-    notUnderstood,
+    notUnderstood: notUnderstood.filter((line) => !isTotals(line)),
     dateOrder: order || null,
     dateQuestion: question || null,
     newestFirst: newestFirst ?? null,

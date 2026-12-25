@@ -30,7 +30,11 @@ const NAME_PHRASES = [
   ';\\s*(.+?)\\s+credited\\b'
 ].map((pattern) => new RegExp(pattern, 'i'));
 
+// 'INTEREST PAID TILL 31-MAR-2025' is from the bank itself: there is no name in it
+const FROM_BANK = /^(credit )?int(erest)?\b/i;
+
 function findName(text) {
+  if (FROM_BANK.test(text)) return '';
   for (const phrase of NAME_PHRASES) {
     const name = phrase.exec(text)?.[1].trim();
     if (name && looksLikeName(name)) return name;
