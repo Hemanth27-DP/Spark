@@ -100,6 +100,17 @@ Other kinds: send `kind` (`transfer`, `refund`, `reversal`, `interest`, `investm
 
 ---
 
+## History and questions (auth required)
+
+Both `GET /api/history` and `GET /api/transactions` accept the same filters. Period: `preset` (`today`, `yesterday`, `this-week`, `last-week`, `this-month`, `last-month`, `this-year`, `last-year`, `all`), or `from` and `to`, or `month` and `year`. Others: `category`, `subcategory`, `who` (a key from the report), `accountId`, `method`, `report` (`income`, `spending`, `investment`), `side` (`in`, `out`), `min`, `max`.
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| GET | `/api/history` | Totals, the period before, and lists by month, day, year, category, subcategory, person, income source, payment method and account. |
+| POST | `/api/ask` | `{ question }`. Returns `{ understood, answer, period, details, rows, count, link }`, or examples when the question is not understood. |
+
+---
+
 ## Dashboard & breakdown (auth required)
 
 | Method | Endpoint | Description |

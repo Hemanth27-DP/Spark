@@ -30,7 +30,7 @@
   }
 
   function formatMoney(n) {
-    return '₹' + Number(n).toLocaleString('en-IN', { minimumFractionDigits: Number.isInteger(Number(n)) ? 0 : 2, maximumFractionDigits: 2 });
+    return (Number(n) < 0 ? '−₹' : '₹') + Math.abs(Number(n)).toLocaleString('en-IN', { minimumFractionDigits: Number.isInteger(Number(n)) ? 0 : 2, maximumFractionDigits: 2 });
   }
 
   // '2025-11-15' -> '15 Nov 2025'. The date has no time zone, so none is applied.

@@ -54,6 +54,14 @@ Files and their passwords are used once in memory. They are not written to disk,
 
 **Balances.** Importing old payments changes the calculated balance. After saving, choose the balance that is right: the one from before the import, or the one printed on the statement.
 
+## How History and questions work
+
+- **History** shows income, spending, savings, categories, people, payment methods and balances for any day, week, month, year or range you choose. Every bar opens the transactions behind it.
+- **Dates:** always the day the payment happened. A statement from last November counts in last November. A month that is still running is compared with the same number of days before it.
+- **What counts:** transfers between your accounts and credit card bills are neither income nor spending. Refunds lower spending. Investments are shown on their own.
+- **Questions** such as "How much did I spend last November?" are read by plain rules in `services/questionParser.js`. Nothing is sent to an AI service. The answer always names the period it used. A word Spark does not know is pointed out, never skipped, and two people with similar names are never added together.
+- "Last November" means the latest one that has finished. For the year before, say "November last year" or "November 2025".
+
 ## Setup
 
 ### Prerequisites

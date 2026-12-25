@@ -6,7 +6,8 @@ const { getDefaultAccounts, getCashAndBank } = require('../services/accountServi
 const Account = require('../models/Account');
 const { parseTransaction } = require('../validators/transactionValidator');
 const { checkCategory } = require('../services/categoryService');
-const { parsePeriod } = require('../utils/dates');
+const { parseHistoryPeriod, parseFilters } = require('../validators/historyValidator');
+const { loadRecords, select } = require('../services/historyService');
 const { toRupees } = require('../utils/money');
 const { categoryTypeOf } = require('../config/categories');
 const { AppError, asyncHandler } = require('../utils/errors');
@@ -81,10 +82,19 @@ const createTransaction = asyncHandler(async (req, res) => {
 });
 
 const getTransactions = asyncHandler(async (req, res) => {
-  const period = parsePeriod(req.query);
+  const period = parseHistoryPeriod(req.query);
+  const filters = parseFilters(req.query);
   const accounts = await readAccounts(req.userId);
-  const transactions = await transactionService.list(req.userId, period);
-  res.json({ success: true, data: { transactions: transactions.map((tx) => present(tx, accounts)) } });
+  let transactions = await transactionService.list(req.userId, period.from ? period : null);
+  let who;
+  if (Object.keys(filters).length) {
+    // The same rules as the History page, so a chart and the list it opens always agree
+    const chosen = select(await loadRecords(req.userId), period, filters);
+    const ids = new Set(chosen.map((r) => String(r._id)));
+    transactions = transactions.filter((tx) => ids.has(String(tx._id)));
+    who = filters.who && chosen[0]?.name;
+  }
+  res.json({ success: true, data: { transactions: transactions.map((tx) => present(tx, accounts)), period: period.label, ...(who && { who }) } });
 });
 
 const getTransaction = asyncHandler(async (req, res) => {

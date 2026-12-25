@@ -8,6 +8,11 @@
   const yearSelect = document.getElementById('year-select');
   const typeFilter = document.getElementById('type-filter');
   let allTransactions = [];
+  let shown = 200;
+  // Filters that arrive in the address from History. Choosing a month or year clears them.
+  const FILTERS = ['preset', 'from', 'to', 'category', 'subcategory', 'who', 'accountId', 'method', 'report', 'side', 'min', 'max'];
+  const arrived = new URLSearchParams(window.location.search);
+  let linked = FILTERS.some((key) => arrived.has(key));
 
   if (!requireAuth()) return;
 
@@ -25,6 +30,7 @@
   }
 
   function getQuery() {
+    if (linked) return '?' + arrived;
     const month = monthSelect.value;
     const year = yearSelect.value || new Date().getFullYear();
     const params = new URLSearchParams();
@@ -41,7 +47,23 @@
       listEl.innerHTML = '<p class="text-slate-500 py-8 text-center">No transactions in this period.</p>';
       return;
     }
-    renderList(filtered);
+    renderList(filtered.slice(0, shown));
+    if (filtered.length > shown) {
+      listEl.insertAdjacentHTML('beforeend', `<button type="button" id="show-more" class="w-full py-2 bg-slate-800 hover:bg-slate-700 rounded-lg text-sm">Show more (${filtered.length - shown} left)</button>`);
+      document.getElementById('show-more').addEventListener('click', () => { shown += 200; filterAndRender(); });
+    }
+  }
+
+  const METHOD_NAMES = { cash: 'cash', upi: 'UPI', debit_card: 'debit card', credit_card: 'credit card', bank_transfer: 'bank transfer', other: 'other methods', unknown: 'method not known' };
+  function describeFilter(data) {
+    const box = document.getElementById('list-filter');
+    box.classList.toggle('hidden', !linked);
+    if (!linked) return;
+    const get = (key) => arrived.get(key);
+    const what = [data.period, [get('category'), get('subcategory')].filter(Boolean).join(' › '), get('who') !== null && (data.who || 'No name'), METHOD_NAMES[get('method')],
+      { income: 'income', spending: 'spending and refunds', investment: 'investments' }[get('report')], { in: 'money in', out: 'money out' }[get('side')],
+      get('min') && 'from ' + formatMoney(get('min')), get('max') && 'up to ' + formatMoney(get('max'))].filter(Boolean).join(' · ');
+    box.innerHTML = `Showing: <strong>${escapeHtml(what)}</strong> · ${data.transactions.length} found <a href="transactions.html" class="ml-2 text-blue-400 underline">Clear</a>`;
   }
 
   const editIcon = '<svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" /></svg>';
@@ -137,6 +159,8 @@
     try {
       const { data } = await apiGet('/api/transactions' + getQuery());
       allTransactions = data.transactions || [];
+      shown = 200;
+      describeFilter(data);
       filterAndRender();
     } catch (err) {
       showError(err.message || 'Failed to load transactions');
@@ -159,8 +183,9 @@
     }
   }
 
-  monthSelect.addEventListener('change', loadTransactions);
-  yearSelect.addEventListener('change', loadTransactions);
+  const choosePeriod = () => { linked = false; loadTransactions(); };
+  monthSelect.addEventListener('change', choosePeriod);
+  yearSelect.addEventListener('change', choosePeriod);
   if (typeFilter) typeFilter.addEventListener('change', filterAndRender);
   fillYearSelect();
   loadTransactions();
