@@ -19,11 +19,15 @@ const Transaction = require('./models/Transaction');
 const Category = require('./models/Category');
 const Import = require('./models/Import');
 const ImportRow = require('./models/ImportRow');
+const PendingSignup = require('./models/PendingSignup');
+const { readMailSettings } = require('./config/mail');
+const { checkMailConnection } = require('./services/mailService');
 const { countUnmigratedUsers } = require('./services/migrationService');
 
 const PORT = process.env.PORT || 5000;
 
 async function start() {
+  readMailSettings(); // stops here with an explanation if email is only half set up
   await connectDB();
 
   // Without this check, users from before the ledger would see zero balances
@@ -38,8 +42,10 @@ async function start() {
   }
 
   // The unique indexes protect against duplicates, so they must exist before any request
-  await Promise.all([Account.init(), Transaction.init(), Import.init(), ImportRow.init(), Category.init()]);
+  await Promise.all([Account.init(), Transaction.init(), Import.init(), ImportRow.init(), Category.init(), PendingSignup.init()]);
   app.listen(PORT, () => console.log(`Server running on http://localhost:${PORT}`));
+  // Not waited for: people with a profile can sign in even when the mail service is down
+  checkMailConnection().then((message) => console.log(message));
 }
 
 start().catch((err) => {

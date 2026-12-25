@@ -6,13 +6,17 @@ All protected routes require header: `Authorization: Bearer <token>`.
 
 ---
 
-## Auth (no token required for register/login)
+## Auth (no token required, except for `me`)
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| POST | `/api/auth/register` | Register. Body: `{ name?, email, password }`. Returns `{ data: { user, token } }`. |
+| POST | `/api/auth/register` | Sign-up step 1: emails a 6-digit code. No profile exists yet. Body: `{ name?, email, password }`. Returns 202 and `{ data: { signupId, email, delivery, codeMinutes, resendInSeconds } }`. `delivery` is `email`, or `console` when no mail service is set up. |
+| POST | `/api/auth/verify` | Sign-up step 2: creates the profile and signs in. Body: `{ signupId, code }`. Returns 201 and `{ data: { user, token } }`. |
+| POST | `/api/auth/resend` | Sends a new code; the old one stops working. Body: `{ signupId }`. Returns the same data as `register`. |
 | POST | `/api/auth/login` | Login. Body: `{ email, password }`. Returns `{ data: { user, token } }`. |
 | GET | `/api/auth/me` | Current user (auth required). Returns `{ data: { user } }`. |
+
+A code works for 15 minutes and 5 tries. After too many requests the sign-up endpoints return 429. An unfinished sign-up returns 410 after 24 hours and must be started again.
 
 ---
 

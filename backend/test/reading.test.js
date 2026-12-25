@@ -164,3 +164,15 @@ test('a zip made to fill the memory is refused before it is unpacked', async () 
   entry.writeUInt32LE(0xfffffff0, 24);
   await assert.rejects(extract({ bytes: Buffer.concat([Buffer.from('PK\x03\x04', 'latin1'), Buffer.alloc(26), entry]) }), { code: 'TOO_LONG', status: 413 });
 });
+
+test('a bank layout with star rows, zero references and unlabelled totals at the end', async () => {
+  const found = await read(csv(
+    'Date,Narration,Chq./Ref.No.,Value Dt,Withdrawal Amt.,Deposit Amt.,Closing Balance', '********,****,****,********,****,****,****',
+    '05/04/24,,000000000000000,05/04/24,,1000,9000', '18/09/24,UPI-ASHA V-ASHA.V@OKAXIS-HDFC0000001-426284705285-TEA,0000426284705285,18/09/24,10.50,,8989.50',
+    '01/10/24,INTEREST PAID TILL 30-SEP-2024,000000000000000,30/09/24,,61,9050.50', '********,****,****,********,****,****,****',
+    ',,,,Debits,Credits,Closing Bal', ',,,,10.50,1061.00,9050.50'));
+  assert.deepEqual(brief(found), [['2024-04-05', 'in', 100000], ['2024-09-18', 'out', 1050], ['2024-10-01', 'in', 6100]]);
+  assert.deepEqual(found.transactions.map((t) => [t.counterparty, t.reference]), [['', ''], ['ASHA V', '0000426284705285'], ['', '']]);
+  assert.equal(found.transactions[2].suggestion.kind, 'interest');
+  assert.deepEqual(found.notUnderstood, []);
+});
