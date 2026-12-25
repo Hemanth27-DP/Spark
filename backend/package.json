@@ -6,6 +6,8 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node server.js",
+    "setup": "node scripts/setup.js",
+    "encrypt": "node scripts/encrypt.js",
     "migrate": "node scripts/migrate.js",
     "test": "node --test test/*.test.js"
   },

@@ -4,6 +4,7 @@
  * means tests can never touch real data.
  */
 process.env.JWT_SECRET = 'test-only-'.repeat(5);
+process.env.DATA_KEY = '5e'.repeat(31) + '01';
 // Never send real email from a test
 for (const key of ['SMTP_HOST', 'SMTP_PORT', 'SMTP_USER', 'SMTP_PASS', 'MAIL_FROM', 'NODE_ENV']) delete process.env[key];
 const crypto = require('node:crypto');

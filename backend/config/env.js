@@ -18,9 +18,7 @@ function requireJwtSecret(env = process.env) {
   if (problem) {
     throw new Error(
       `${problem}\n` +
-      'Generate one with:\n' +
-      '  node -e "console.log(require(\'crypto\').randomBytes(48).toString(\'hex\'))"\n' +
-      'Then add it to backend/.env as JWT_SECRET=<the generated value>'
+      'Run this to create it:\n  npm run setup'
     );
   }
   return secret;

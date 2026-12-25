@@ -17,11 +17,14 @@ const transactionService = require('./transactionService');
 const memoryService = require('./memoryService');
 const { checkCategory, getTree } = require('./categoryService');
 const { categoryTypeOf } = require('../config/categories');
+const { readTransactions } = require('./ledger');
+const { token } = require('../security/vault');
 const { AppError } = require('../utils/errors');
 
 const MAX_TRANSACTIONS = 5000;
 const OPEN = ['needs_review', 'ready'];
-const hash = (value) => crypto.createHash('sha256').update(value).digest('hex');
+// Recognises a file or a line that was seen before. Made with the secret key, so it reveals nothing about the content.
+const hash = (value, place = 'Import.line') => token(place, crypto.createHash('sha256').update(value).digest('hex'));
 
 async function findImport(userId, id) {
   const found = mongoose.isValidObjectId(id) && await Import.findOne({ _id: id, userId }).lean();
@@ -101,7 +104,7 @@ async function create(userId, { accountId, file, text, password }) {
   return Import.create({
     _id: importId, userId, accountId,
     fileName: file?.originalname || 'Pasted text',
-    fileHash: hash(file ? file.buffer : text),
+    fileHash: hash(file ? file.buffer : text, 'Import.file'),
     source: found.source,
     detected: rows.length,
     notUnderstood: found.notUnderstood,
@@ -366,11 +369,9 @@ async function findOriginals(userId, id, rowId) {
   if (!row) throw new AppError(404, 'Transaction not found');
   const { amountPaise, transactionDate, side } = row.fields;
   if (!amountPaise || !transactionDate) return [];
-  return Transaction.find({
-    userId, deletedAt: null, kind: side === 'in' ? 'expense' : 'income',
-    amountPaise: { $gte: amountPaise }, transactionDate: { $lte: transactionDate }
-  }).sort({ transactionDate: -1 }).limit(200).lean()
-    .then((found) => found.sort((a, b) => (b.amountPaise === amountPaise) - (a.amountPaise === amountPaise)).slice(0, 20));
+  const kind = side === 'in' ? 'expense' : 'income';
+  const found = await readTransactions(userId, { where: (tx) => tx.kind === kind && tx.amountPaise >= amountPaise && tx.transactionDate <= transactionDate });
+  return found.sort((a, b) => (b.amountPaise === amountPaise) - (a.amountPaise === amountPaise)).slice(0, 20);
 }
 
 module.exports = { create, list, get, changeRows, answerDateOrder, save, joinTransfer, discard, chooseBalance, findOriginals, questionsFor };

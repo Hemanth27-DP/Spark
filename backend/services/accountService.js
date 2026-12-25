@@ -4,6 +4,7 @@
 const mongoose = require('mongoose');
 const Account = require('../models/Account');
 const Transaction = require('../models/Transaction');
+const { readTransactions } = require('./ledger');
 const { AppError } = require('../utils/errors');
 const { today } = require('../utils/dates');
 
@@ -11,6 +12,8 @@ const DEFAULT_ACCOUNTS = {
   cash: { name: 'Cash', type: 'cash' },
   bank: { name: 'Bank', type: 'savings' }
 };
+
+const MOVEMENT = 'direction amountPaise accountId toAccountId';
 
 /**
  * Returns the user's { cash, bank } accounts, creating any that are missing.
@@ -24,7 +27,7 @@ async function getDefaultAccounts(userId) {
       try {
         await Account.updateOne(
           { userId, systemKey },
-          { $setOnInsert: { ...DEFAULT_ACCOUNTS[systemKey], openingBalancePaise: 0 } },
+          { $setOnInsert: { ...DEFAULT_ACCOUNTS[systemKey], openingBalancePaise: 0, revision: 0 } },
           { upsert: true }
         );
       } catch (err) {
@@ -43,17 +46,14 @@ async function getDefaultAccounts(userId) {
 async function getBalances(userId) {
   const [accounts, movements] = await Promise.all([
     Account.find({ userId }).lean(),
-    Transaction.aggregate([
-      { $match: { userId, deletedAt: null } },
-      { $group: { _id: { from: '$accountId', to: '$toAccountId', direction: '$direction' }, total: { $sum: '$amountPaise' } } }
-    ])
+    readTransactions(userId, { fields: MOVEMENT })
   ]);
 
   const balances = new Map(accounts.map((a) => [String(a._id), a.openingBalancePaise]));
   const add = (id, paise) => balances.set(String(id), (balances.get(String(id)) || 0) + paise);
-  for (const { _id: { from, to, direction }, total } of movements) {
-    add(from, direction === 'in' ? total : -total);
-    if (direction === 'move') add(to, total);
+  for (const { accountId, toAccountId, direction, amountPaise } of movements) {
+    add(accountId, direction === 'in' ? amountPaise : -amountPaise);
+    if (direction === 'move') add(toAccountId, amountPaise);
   }
   return balances;
 }
@@ -75,7 +75,7 @@ async function getCashAndBank(userId) {
 async function setBalance(userId, account, targetPaise) {
   const used = await Transaction.exists({ userId, $or: [{ accountId: account._id }, { toAccountId: account._id }] });
   if (!used) {
-    await Account.updateOne({ _id: account._id, userId }, { $set: { openingBalancePaise: targetPaise } });
+    await Account.updateOne({ _id: account._id, userId }, { $set: { openingBalancePaise: targetPaise }, $inc: { revision: 1 } });
     return;
   }
   const difference = targetPaise - (await getBalances(userId)).get(String(account._id));
@@ -93,29 +93,27 @@ async function setBalance(userId, account, targetPaise) {
 }
 
 /** What a set of transactions did to one account: money in minus money out. */
-async function sumMovements(userId, accountId, match) {
-  const account = { $eq: ['$accountId', accountId] };
-  const [result] = await Transaction.aggregate([
-    { $match: { userId, deletedAt: null, ...match, $or: [{ accountId }, { toAccountId: accountId }] } },
-    { $group: { _id: null, total: { $sum: { $cond: [
-      { $or: [{ $and: [account, { $eq: ['$direction', 'in'] }] }, { $eq: ['$toAccountId', accountId] }] },
-      '$amountPaise', { $multiply: ['$amountPaise', -1] }
-    ] } } } }
-  ]);
-  return result?.total || 0;
+function sumMovements(transactions, accountId) {
+  const isIt = (id) => String(id) === String(accountId);
+  return transactions.reduce((total, { direction, amountPaise, ...tx }) => {
+    if (isIt(tx.accountId)) return total + (direction === 'in' ? amountPaise : -amountPaise);
+    return direction === 'move' && isIt(tx.toAccountId) ? total + amountPaise : total;
+  }, 0);
 }
 
-const getChangeFrom = (userId, accountId, transactionIds) => sumMovements(userId, accountId, { _id: { $in: transactionIds } });
+const getChangeFrom = async (userId, accountId, transactionIds) =>
+  sumMovements(await readTransactions(userId, { fields: MOVEMENT, ids: transactionIds }), accountId);
 
 const getBalanceOn = async (userId, account, date) =>
-  account.openingBalancePaise + await sumMovements(userId, account._id, { transactionDate: { $lte: date } });
+  account.openingBalancePaise + sumMovements(await readTransactions(userId, { fields: MOVEMENT, where: (tx) => tx.transactionDate <= date }), account._id);
 
 /** Moves the opening balance, keeping the old value. Refuses if it changed since it was read. */
 async function changeOpening(account, differencePaise, reason, extra = {}) {
   const result = await Account.updateOne(
-    { _id: account._id, userId: account.userId, openingBalancePaise: account.openingBalancePaise },
+    { _id: account._id, userId: account.userId, revision: account.revision ?? { $exists: false } },
     {
       $set: { openingBalancePaise: account.openingBalancePaise + differencePaise, ...extra },
+      $inc: { revision: 1 },
       $push: { openingHistory: { at: new Date(), reason, beforePaise: account.openingBalancePaise } }
     }
   );
@@ -127,7 +125,7 @@ async function keepBalance(userId, accountId, importId, transactionIds) {
   const account = await Account.findOne({ _id: accountId, userId }).lean();
   const total = await getChangeFrom(userId, accountId, transactionIds);
   const difference = total - (account.alreadyCounted?.[String(importId)] || 0);
-  if (difference) await changeOpening(account, -difference, 'Imported payments were already counted', { [`alreadyCounted.${importId}`]: total });
+  if (difference) await changeOpening(account, -difference, 'Imported payments were already counted', { alreadyCounted: { ...account.alreadyCounted, [String(importId)]: total } });
 }
 
 /** Makes the balance on the statement's last day equal the one the bank printed. */

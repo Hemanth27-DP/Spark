@@ -4,15 +4,15 @@
  * One person's records are few enough to add up here in one pass. Every figure on the History
  * page and every answer to a question comes from the same loadRecords(), so they always agree.
  */
-const Transaction = require('../models/Transaction');
 const Person = require('../models/Person');
 const Account = require('../models/Account');
 const { NEEDS_REVIEW } = require('../config/categories');
+const { readTransactions } = require('./ledger');
 const { listAccounts } = require('./accountService');
 const { month, year, previous, includes } = require('../utils/periods');
 const { addDays, today: todayNow } = require('../utils/dates');
 
-const FIELDS = 'kind direction amountPaise accountId toAccountId transactionDate category subcategory counterparty personId paymentMethod';
+const FIELDS = 'kind direction amountPaise accountId toAccountId category subcategory counterparty personId paymentMethod';
 
 /**
  * What one transaction adds to each total. Refunds and reversals undo the total they belong to.
@@ -41,7 +41,7 @@ function whoIs(tx, people) {
 
 async function loadRecords(userId) {
   const [transactions, people, accounts] = await Promise.all([
-    Transaction.find({ userId, deletedAt: null }).select(FIELDS).sort({ transactionDate: -1, _id: -1 }).lean(),
+    readTransactions(userId, { fields: FIELDS }),
     Person.find({ userId }).select('name').lean(),
     Account.find({ userId }).select('type').lean()
   ]);

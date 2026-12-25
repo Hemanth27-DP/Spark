@@ -2,7 +2,7 @@
  * Finds saved transactions that an imported row may repeat, and the other half of
  * transfers between the user's own accounts. It only points them out: the user decides.
  */
-const Transaction = require('../models/Transaction');
+const { readTransactions } = require('./ledger');
 const { addDays, daysBetween } = require('../utils/dates');
 
 const NEARBY_DAYS = 3;
@@ -59,11 +59,12 @@ async function findMatches(userId, account, accounts, rows) {
   if (!usable.length) return matches;
 
   const dates = usable.map((r) => r.fields.transactionDate).sort();
-  const saved = await Transaction.find({
-    userId, deletedAt: null, kind: { $ne: 'adjustment' },
-    _id: { $nin: usable.map((r) => r._id) },
-    transactionDate: { $gte: addDays(dates[0], -NEARBY_DAYS), $lte: addDays(dates.at(-1), NEARBY_DAYS) }
-  }).select('kind direction amountPaise accountId toAccountId transactionDate reference fingerprint balanceAfterPaise counterparty').lean();
+  const [first, last] = [addDays(dates[0], -NEARBY_DAYS), addDays(dates.at(-1), NEARBY_DAYS)];
+  const own = new Set(usable.map((r) => String(r._id)));
+  const saved = await readTransactions(userId, {
+    fields: 'kind direction amountPaise accountId toAccountId reference fingerprint balanceAfterPaise counterparty',
+    where: (tx) => tx.kind !== 'adjustment' && tx.transactionDate >= first && tx.transactionDate <= last && !own.has(String(tx._id))
+  });
 
   const byAmount = new Map();
   for (const tx of saved) byAmount.set(tx.amountPaise, [...(byAmount.get(tx.amountPaise) || []), tx]);

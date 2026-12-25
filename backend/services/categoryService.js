@@ -2,7 +2,7 @@
  * The categories a user can choose from: the built-in ones plus their own.
  */
 const Category = require('../models/Category');
-const Transaction = require('../models/Transaction');
+const { readTransactions } = require('./ledger');
 const { EXPENSE, INCOME, OLD, NEEDS_REVIEW, categoryTypeOf } = require('../config/categories');
 const transactionService = require('./transactionService');
 const { AppError } = require('../utils/errors');
@@ -13,7 +13,7 @@ const same = (a, b) => a.toLowerCase() === b.toLowerCase();
 
 /** { expense: [{ name, custom, subcategories: [{ name, custom }] }], income: [...] } */
 async function getTree(userId) {
-  const custom = await Category.find({ userId }).sort({ name: 1 }).lean();
+  const custom = (await Category.find({ userId }).lean()).sort((a, b) => a.name.localeCompare(b.name));
   const build = (type) => {
     const own = custom.filter((c) => c.type === type);
     const list = Object.entries(BUILT_IN[type]).map(([name, subs]) => ({ name, custom: false, subcategories: subs.map((s) => ({ name: s, custom: false })) }));
@@ -26,11 +26,8 @@ async function getTree(userId) {
 
 /** Old names that saved transactions still use, with how many. */
 async function getOldInUse(userId) {
-  const groups = await Transaction.aggregate([
-    { $match: { userId, deletedAt: null, kind: { $in: ['expense', 'refund', 'loan_payment'] }, category: { $in: OLD } } },
-    { $group: { _id: '$category', count: { $sum: 1 } } }, { $sort: { _id: 1 } }
-  ]);
-  return groups.map(({ _id, count }) => ({ name: _id, count }));
+  const using = await readTransactions(userId, { fields: 'kind category', where: (tx) => ['expense', 'refund', 'loan_payment'].includes(tx.kind) });
+  return [...OLD].sort().map((name) => ({ name, count: using.filter((tx) => tx.category === name).length })).filter((c) => c.count);
 }
 
 /**
@@ -66,22 +63,24 @@ async function remove(userId, id) {
   const category = await Category.findOne({ _id: id, userId });
   if (!category) throw new AppError(404, 'Category not found');
   const kinds = category.type === 'expense' ? ['expense', 'refund', 'loan_payment', 'reversal'] : ['income', 'interest', 'reversal'];
-  const using = await Transaction.countDocuments({
-    userId, deletedAt: null, kind: { $in: kinds },
-    ...(category.parent ? { category: category.parent, subcategory: category.name } : { category: category.name })
-  });
+  const using = (await readTransactions(userId, {
+    fields: 'kind category subcategory',
+    where: (tx) => kinds.includes(tx.kind) && (category.parent ? tx.category === category.parent && tx.subcategory === category.name : tx.category === category.name)
+  })).length;
   if (using) throw new AppError(409, `${using} ${using === 1 ? 'transaction uses' : 'transactions use'} this. Move them to another category first.`);
-  if (!category.parent) await Category.deleteMany({ userId, type: category.type, parent: category.name });
-  await category.deleteOne();
+  const inside = category.parent ? [] : (await Category.find({ userId }).lean()).filter((c) => c.type === category.type && c.parent === category.name);
+  await Category.deleteMany({ userId, _id: { $in: [category._id, ...inside.map((c) => c._id)] } });
 }
 
 /** Moves every transaction from one category to another, keeping the old value in each one's history. */
 async function moveTransactions(userId, { type, from, to }) {
   const target = (await getTree(userId))[type].find((c) => c.name === to.category);
   if (!target) throw new AppError(400, 'Choose a category from the list');
-  const found = await Transaction.find({ userId, deletedAt: null, category: from.category, ...(from.subcategory && { subcategory: from.subcategory }) });
-  const matching = found.filter((tx) => categoryTypeOf(tx) === type);
-  for (const tx of matching) {
+  const matching = await readTransactions(userId, {
+    where: (tx) => categoryTypeOf(tx) === type && tx.category === from.category && (!from.subcategory || tx.subcategory === from.subcategory)
+  });
+  for (const { _id } of matching) {
+    const tx = await transactionService.get(userId, _id);
     // What was typed as a subcategory is worth keeping when nothing replaces it
     await transactionService.update(tx, { category: to.category, subcategory: to.subcategory || tx.subcategory });
   }

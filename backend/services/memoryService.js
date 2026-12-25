@@ -84,21 +84,25 @@ async function learn(userId, row) {
   if (!row.remember || !fields.counterparty) return fields.personId;
   const type = typeOfRow(row);
   const usual = type && fields.category ? { [`${type}Category`]: fields.category, [`${type}Subcategory`]: fields.subcategory } : {};
-  const { people, byKey } = await loadPeople(userId);
+  const { people, byKey, byId } = await loadPeople(userId);
+  const joined = (a, b) => [...new Set([...a, ...b])];
   const ownerOf = (key) => { const owner = byKey.get(key); return owner && String(owner._id) !== String(fields.personId) ? owner : null; };
   const upi = upiKey(fields.upiId);
   // The user renamed a known UPI ID and asked to remember it, so it now belongs to the new name
-  if (upi && ownerOf(upi)) await Person.updateOne({ _id: ownerOf(upi)._id, userId }, { $pull: { keys: upi } });
+  if (upi && ownerOf(upi)) await Person.updateOne({ _id: ownerOf(upi)._id, userId }, { $set: { keys: ownerOf(upi).keys.filter((key) => key !== upi) } });
   // Once two people have the same name, the name alone identifies neither, and the user is asked
   const name = nameKey(extracted.counterparty);
   const other = name && ownerOf(name);
-  if (other) await Person.updateOne({ _id: other._id, userId }, { $pull: { keys: name }, $addToSet: { sharedNames: name } });
+  if (other) {
+    await Person.updateOne({ _id: other._id, userId }, { $set: { keys: other.keys.filter((key) => key !== name && key !== upi), sharedNames: [...other.sharedNames, name] } });
+  }
   const shared = name && (other || people.some((p) => p.sharedNames.includes(name))) ? [name] : [];
   const keys = [upi, name && !shared.length ? name : null].filter(Boolean);
 
   try {
-    if (fields.personId) {
-      await Person.updateOne({ _id: fields.personId, userId }, { $set: usual, $addToSet: { keys: { $each: keys }, sharedNames: { $each: shared } } });
+    const mine = fields.personId && byId.get(String(fields.personId));
+    if (mine) {
+      await Person.updateOne({ _id: fields.personId, userId }, { $set: { ...usual, keys: joined(mine.keys, keys), sharedNames: joined(mine.sharedNames, shared) } });
       return fields.personId;
     }
     return (await Person.create({ userId, name: fields.counterparty, keys, sharedNames: shared, ...usual }))._id;

@@ -6,6 +6,7 @@ const Person = require('../models/Person');
 const Rule = require('../models/Rule');
 const Transaction = require('../models/Transaction');
 const ImportRow = require('../models/ImportRow');
+const { readTransactions } = require('./ledger');
 const { checkCategory } = require('./categoryService');
 const { addDays, daysBetween } = require('../utils/dates');
 const { AppError } = require('../utils/errors');
@@ -18,12 +19,15 @@ async function find(Model, userId, id, label) {
 
 async function list(userId) {
   const [people, rules, used] = await Promise.all([
-    Person.find({ userId }).collation({ locale: 'en' }).sort({ name: 1 }).lean(),
-    Rule.find({ userId }).sort({ contains: 1 }).lean(),
+    Person.find({ userId }).lean(),
+    Rule.find({ userId }).lean(),
     Transaction.aggregate([{ $match: { userId, deletedAt: null, personId: { $type: 'objectId' } } }, { $group: { _id: '$personId', count: { $sum: 1 } } }])
   ]);
   const counts = new Map(used.map((u) => [String(u._id), u.count]));
-  return { people: people.map((p) => ({ ...p, count: counts.get(String(p._id)) || 0 })), rules };
+  return {
+    people: people.sort((a, b) => a.name.localeCompare(b.name)).map((p) => ({ ...p, count: counts.get(String(p._id)) || 0 })),
+    rules: rules.sort((a, b) => a.contains.localeCompare(b.contains))
+  };
 }
 
 async function checkUsual(userId, fields) {
@@ -40,12 +44,21 @@ async function updatePerson(userId, id, fields) {
   await person.save();
 }
 
+/** Points the open rows of imports that are still being reviewed at another person, or at nobody. */
+async function changeRowsOf(userId, personId, newId) {
+  const rows = await ImportRow.find({ userId, status: { $ne: 'saved' } }).select('fields').lean();
+  for (const { _id, fields } of rows) {
+    if (String(fields.personId) !== String(personId)) continue;
+    await ImportRow.updateOne({ _id, userId }, { $set: { fields: { ...fields, personId: newId } }, $inc: { revision: 1 } });
+  }
+}
+
 /** Forgets the person. Their transactions stay, with the name that was saved on them. */
 async function removePerson(userId, id) {
   const person = await find(Person, userId, id, 'Person');
   await Promise.all([
     Transaction.updateMany({ userId, personId: person._id }, { $unset: { personId: '' }, $inc: { revision: 1 } }),
-    ImportRow.updateMany({ userId, 'fields.personId': person._id }, { $unset: { 'fields.personId': '' } })
+    changeRowsOf(userId, person._id, undefined)
   ]);
   await person.deleteOne();
 }
@@ -55,13 +68,14 @@ async function joinPeople(userId, keepId, otherId) {
   if (String(keepId) === String(otherId)) throw new AppError(400, 'Choose two different entries');
   const [keep, other] = [await find(Person, userId, keepId, 'Person'), await find(Person, userId, otherId, 'Person')];
   await Transaction.updateMany({ userId, personId: other._id }, { $set: { personId: keep._id }, $inc: { revision: 1 } });
-  await ImportRow.updateMany({ userId, 'fields.personId': other._id }, { $set: { 'fields.personId': keep._id } });
+  await changeRowsOf(userId, other._id, keep._id);
   await other.deleteOne();
   const usual = {};
   for (const type of ['expense', 'income']) {
     if (!keep[`${type}Category`] && other[`${type}Category`]) Object.assign(usual, { [`${type}Category`]: other[`${type}Category`], [`${type}Subcategory`]: other[`${type}Subcategory`] });
   }
-  await Person.updateOne({ _id: keep._id, userId }, { $set: usual, $addToSet: { keys: { $each: other.keys }, sharedNames: { $each: other.sharedNames } } });
+  const both = (field) => [...new Set([...keep[field], ...other[field]])];
+  await Person.updateOne({ _id: keep._id, userId }, { $set: { ...usual, keys: both('keys'), sharedNames: both('sharedNames') } });
 }
 
 async function addRule(userId, fields) {
@@ -86,8 +100,11 @@ const median = (values) => [...values].sort((a, b) => a - b)[Math.floor(values.l
  * transactions each time, so it is never out of date and nothing extra is stored.
  */
 async function findRegular(userId, today) {
-  const transactions = await Transaction.find({ userId, deletedAt: null, kind: { $in: ['income', 'expense', 'loan_payment', 'investment'] }, transactionDate: { $gte: addDays(today, -800) } })
-    .select('kind direction amountPaise transactionDate personId counterparty category').sort({ transactionDate: 1 }).lean();
+  const oldest = addDays(today, -800);
+  const transactions = (await readTransactions(userId, {
+    fields: 'kind direction amountPaise personId counterparty category',
+    where: (tx) => ['income', 'expense', 'loan_payment', 'investment'].includes(tx.kind) && tx.transactionDate >= oldest
+  })).reverse();
   const names = new Map((await Person.find({ userId }).select('name').lean()).map((p) => [String(p._id), p.name]));
   const groups = new Map();
   for (const tx of transactions) {

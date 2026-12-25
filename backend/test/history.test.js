@@ -34,7 +34,8 @@ async function withRecords() {
   const accounts = await u.accounts();
   const Transaction = require('../models/Transaction');
   // Only an import can leave spending without a category
-  await Transaction.updateOne({ userId: u.id, counterparty: 'Rahul Sharma' }, { $set: { category: '' } });
+  const rahul = (await Transaction.find({ userId: u.id })).find((tx) => tx.counterparty === 'Rahul Sharma');
+  await Transaction.updateOne({ _id: rahul._id }, { $set: { category: '' } });
   const [cash, bank] = [accounts.find((a) => a.type === 'cash'), accounts.find((a) => a.type !== 'cash')];
   await add('transfer', 3000, '2026-11-05', { accountId: bank._id, toAccountId: cash._id });
   const userId = u.id;
