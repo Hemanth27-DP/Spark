@@ -23,7 +23,7 @@ backend/
   security/         encryption: the key, and the lock between models and database
   importing/        reads files into transactions, in a separate thread
   utils/            exact money and calendar dates
-  scripts/          npm run setup, encrypt and migrate
+  scripts/          npm run setup, backup, restore, encrypt and migrate
   test/             npm test
 frontend/           pages, scripts and styles
 ```
@@ -99,18 +99,34 @@ Always use this address: pages opened as a file or through an editor's preview c
 
 ### Free size limits
 
-The free Atlas size holds [0.5 GB](https://www.mongodb.com/docs/atlas/reference/free-shared-limitations/). 10,000 transactions take about 10 MB. It pauses after 30 days without use, and you can resume it in Atlas. It has no regular backups, so make your own.
+The free Atlas size holds [0.5 GB](https://www.mongodb.com/docs/atlas/reference/free-shared-limitations/). 10,000 transactions take about 10 MB. It pauses after 30 days without use, and you can resume it in Atlas. It has no regular backups, so [make your own](#back-up-and-restore).
 
 ### Back up and restore
 
-Install the [MongoDB Database Tools](https://www.mongodb.com/docs/database-tools/installation/), then:
+Nothing extra to install. Back up after every import, or once a week:
 
 ```bash
-mongodump --uri="<your MONGODB_URI>" --out=spark-backup       # save a copy
-mongorestore --uri="<address of an EMPTY database>" spark-backup/spark   # put it back
+cd backend
+npm run backup
 ```
 
-The backup is encrypted too, so it is useless without `DATA_KEY`. Keep the key somewhere else than the backup. To check a backup, restore it with a new database name in the address, such as `/spark_test`, and start Spark with that address. `spark-backup/spark` is the name of the backed-up database; a local one is called `expense-tracker`.
+This saves everything to one file in the `spark-backup` folder and reads it back to check it. Then keep two things in **two different places**:
+
+- **The file:** copy it to a USB drive or cloud storage. It is encrypted, and Git ignores the folder.
+- **The key:** the `DATA_KEY` line from `backend/.env`, in a password manager. The backup cannot be opened without it.
+
+To put a backup back, for example after losing the database or the computer:
+
+1. On a new computer, run `npm install` and `npm run setup` first. Then replace the new `DATA_KEY` in `backend/.env` with **the one you saved**.
+2. Choose an empty database: in `MONGODB_URI`, change the name after the last `/`, for example from `/spark` to `/spark2`. Spark never restores over existing records.
+3. Run:
+
+```bash
+npm run restore -- ../spark-backup/<your file>
+npm start
+```
+
+Sign in with your usual email and password and compare the balances. Try this once before you rely on it; your original database stays untouched, and you can change the name back afterwards.
 
 ### A database on your own computer instead
 

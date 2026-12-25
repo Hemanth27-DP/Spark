@@ -18,6 +18,8 @@ function opens(place, value) {
   try { open(place, value); return true; } catch { return false; }
 }
 
+const opensNote = (note) => opens(PLACE, note.check);
+
 /** Returns true when the database is encrypted with this key, false when it still holds readable records. */
 async function checkDataKey() {
   requireDataKey();
@@ -29,10 +31,10 @@ async function checkDataKey() {
     await notes().updateOne({ _id: 1 }, { $setOnInsert: note }, { upsert: true });
     note = await notes().findOne({ _id: 1 });
   }
-  if (!opens(PLACE, note.check)) throw new Error(WRONG_KEY);
+  if (!opensNote(note)) throw new Error(WRONG_KEY);
   return note.encrypted;
 }
 
 const markEncrypted = () => notes().updateOne({ _id: 1 }, { $set: { encrypted: true } });
 
-module.exports = { checkDataKey, markEncrypted };
+module.exports = { checkDataKey, markEncrypted, opensNote };
