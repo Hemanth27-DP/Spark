@@ -62,6 +62,19 @@
     }
   }
 
+  // Cash and Bank have their own cards. Accounts added later are listed below them.
+  async function loadOtherAccounts() {
+    const box = document.getElementById('other-accounts');
+    const { data } = await apiGet('/api/accounts').catch(() => ({ data: { accounts: [] } }));
+    const others = data.accounts.filter((a) => !a.isDefault);
+    box.classList.toggle('hidden', !others.length);
+    box.innerHTML = `<h3 class="text-sm font-medium text-slate-400 mb-3">Other accounts</h3><div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">${others.map((a) => {
+      const owed = a.type === 'credit_card' && a.balance < 0;
+      return `<a href="transactions.html?preset=all&accountId=${a._id}" class="block p-4 bg-slate-800/50 border border-slate-700 rounded-xl hover:border-blue-500/50">
+        <span class="block text-sm text-slate-300 break-words">${escapeHtml(a.name)}</span><span class="block font-semibold text-white mt-1">${owed ? 'You owe ' + formatMoney(-a.balance) : formatMoney(a.balance)}</span></a>`;
+    }).join('')}</div>`;
+  }
+
   async function setBalance() {
     const cash = parseFloat(document.getElementById('init-cash').value) || 0;
     const bank = parseFloat(document.getElementById('init-bank').value) || 0;
@@ -167,6 +180,7 @@
 
   loadUser();
   loadDashboard();
+  loadOtherAccounts();
 
   // Open add modal if redirected from add-transaction page
   const params = new URLSearchParams(window.location.search);
