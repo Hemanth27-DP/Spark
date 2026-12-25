@@ -7,15 +7,13 @@ const express = require('express');
 const {
   getDashboard,
   getCategorySummary,
-  getBreakdown,
-  updateBalance
+  getBreakdown
 } = require('../controllers/dashboardController');
 const { auth } = require('../middleware/auth');
 
 const router = express.Router();
 
 router.get('/dashboard', auth, getDashboard);
-router.put('/balance', auth, updateBalance);
 router.get('/category-summary', auth, getCategorySummary);
 router.get('/breakdown/:category', auth, getBreakdown);
 

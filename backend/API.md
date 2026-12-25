@@ -1,4 +1,4 @@
-# Expense Tracker – API Documentation
+# Spark – API Documentation
 
 Base URL: `http://localhost:5000` (or your `PORT` env).
 
@@ -24,7 +24,7 @@ All protected routes require header: `Authorization: Bearer <token>`.
 | PUT | `/api/profile` | Update name/email. Body: `{ name?, email? }`. |
 | PUT | `/api/profile/password` | Change password. Body: `{ currentPassword, newPassword }`. |
 | DELETE | `/api/profile` | Delete account and all user transactions. |
-| PUT | `/api/balance` | Set cash/bank balance. Body: `{ cashAmount?, bankAmount?, password }`. Password required; verified before update. |
+| PUT | `/api/balance` | State the real cash/bank balance. Body: `{ cashAmount?, bankAmount?, password }`. Sets the opening balance if the account has no transactions, otherwise adds a visible `adjustment`. |
 
 ---
 
@@ -32,11 +32,13 @@ All protected routes require header: `Authorization: Bearer <token>`.
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| POST | `/api/transactions` | Create. Body: **Expense** `{ amount, type: "expense", category, subcategory?, paymentType, date?, notes? }`. **Income** `{ amount, type: "income", senderName, paymentType, date?, notes? }`. |
-| GET | `/api/transactions` | List (latest first). Query: `?month=MM&year=YYYY` optional. Returns `{ data: { transactions } }`. |
+| POST | `/api/transactions` | Create. Body: **Expense** `{ amount, type: "expense", category, subcategory?, paymentType, date, notes? }`. **Income** `{ amount, type: "income", senderName, paymentType, date, notes? }`. |
+| GET | `/api/transactions` | List (latest first). Query: `?month=MM&year=YYYY` or `?year=YYYY` optional. Returns `{ data: { transactions } }`. |
 | GET | `/api/transactions/:id` | Get one. |
 | PUT | `/api/transactions/:id` | Update (same body as create; partial ok). Recalculates balances. |
-| DELETE | `/api/transactions/:id` | Delete and reverse balance effect. |
+| DELETE | `/api/transactions/:id` | Remove from lists, balances and totals. The record and its history stay in the database. |
+
+`amount` is in rupees with at most 2 decimals. `date` is the day it happened, `YYYY-MM-DD`; it is required and never guessed. Create, update and delete also return `cashAmount`, `bankAmount` and, if a balance is below zero, a `warning`. If someone else changed the record first, an update or delete returns 409.
 
 Categories: `Groceries`, `Petrol`, `Merchant`, `People`, `Other`.
 
@@ -46,9 +48,9 @@ Categories: `Groceries`, `Petrol`, `Merchant`, `People`, `Other`.
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| GET | `/api/dashboard` | Query: `?month=MM&year=YYYY` optional. Returns `{ data: { cashBalance, bankBalance, totalExpenses, totalIncome, monthlyBalance?, categorySummary, month?, year? } }`. |
-| GET | `/api/category-summary` | Query: `?month=MM&year=YYYY` optional. Returns `{ data: { [category]: total } }`. |
-| GET | `/api/breakdown/:category` | Query: `?month=MM&year=YYYY` optional. Returns `{ data: { category, total, byPaymentType: { cash: { total, subcategories: [{ name, amount }] }, bank: { ... } } } }`. |
+| GET | `/api/dashboard` | Query: `?month=MM&year=YYYY` or `?year=YYYY` optional. Returns `{ data: { cashBalance, bankBalance, totalExpenses, totalIncome, monthlyBalance?, categorySummary, month?, year? } }`. |
+| GET | `/api/category-summary` | Query: `?month=MM&year=YYYY` or `?year=YYYY` optional. Returns `{ data: { [category]: total } }`. |
+| GET | `/api/breakdown/:category` | Query: `?month=MM&year=YYYY` or `?year=YYYY` optional. Returns `{ data: { category, total, byPaymentType: { cash: { total, subcategories: [{ name, amount }] }, bank: { ... } } } }`. |
 
 ---
 

@@ -1,4 +1,4 @@
-# Expense Tracker (Full-Stack)
+# Spark
 
 A full-stack expense and income tracking web app with user accounts, JWT authentication, and category breakdown by cash/bank and subcategory.
 
@@ -10,51 +10,35 @@ A full-stack expense and income tracking web app with user accounts, JWT authent
 ## Project Structure
 
 ```
-├── backend/
-│   ├── config/
-│   │   └── db.js
-│   ├── controllers/
-│   │   ├── authController.js
-│   │   ├── profileController.js
-│   │   ├── transactionController.js
-│   │   └── dashboardController.js
-│   ├── middleware/
-│   │   └── auth.js          # JWT verification
-│   ├── models/
-│   │   ├── User.js          # name, email, hashed password, cashAmount, bankAmount
-│   │   ├── Transaction.js   # amount, type (income/expense), category, subcategory, paymentType, date, notes, userId
-│   │   └── Balance.js       # (legacy; balances live on User)
-│   ├── routes/
-│   │   ├── authRoutes.js
-│   │   ├── profileRoutes.js
-│   │   ├── transactionRoutes.js
-│   │   └── dashboardRoutes.js
-│   ├── server.js
-│   ├── API.md               # API documentation
-│   └── package.json
-├── frontend/
-│   ├── css/
-│   │   └── style.css
-│   ├── js/
-│   │   ├── api.js           # fetch helpers + token
-│   │   ├── auth.js          # redirect if not logged in
-│   │   ├── login.js, register.js
-│   │   ├── dashboard.js, add-transaction.js, transactions.js, edit-transaction.js
-│   │   ├── breakdown.js, profile.js
-│   ├── index.html           # Dashboard (with month filter)
-│   ├── login.html, register.html
-│   ├── add-transaction.html
-│   ├── transactions.html, edit-transaction.html
-│   ├── breakdown.html
-│   └── profile.html
-└── README.md
+backend/
+  server.js         starts the app: checks settings, database and migration
+  app.js            the Express app: middleware, routes, errors
+  config/           settings, database connection, meaning of each transaction kind
+  routes/           web addresses -> controllers
+  middleware/       sign-in check, error handling
+  validators/       check and convert what the browser sends
+  controllers/      read the request, call a service, send the answer
+  services/         the money rules: recording, balances, reports, migration
+  models/           database structure (User, Account, Transaction)
+  utils/            exact money and calendar dates
+  scripts/          npm run migrate
+  test/             npm test
+frontend/           pages, scripts and styles
 ```
+
+## How money is kept accurate
+
+- **Amounts are whole paise.** ₹850.50 is stored as 85050, because computers cannot store many decimals exactly.
+- **Balances are never stored.** They are worked out as opening balance + money in - money out, so they always match the records.
+- **Dates are calendar days** such as `2025-11-15`. A time zone cannot move a transaction to another day or month.
+- **Nothing is silently lost.** An edit keeps the previous values, and a deleted transaction is hidden and no longer counted, not erased.
+- **Correcting a balance** adds a visible "Balance adjustment" once the account has transactions.
 
 ## Setup
 
 ### Prerequisites
 
-- Node.js (v16+)
+- Node.js 20.19 or newer
 - MongoDB (local or Atlas)
 
 ### Backend
@@ -85,12 +69,31 @@ npm start
 
 Open **http://localhost:5000**. You’ll be redirected to **login** if not authenticated. Register a new account, then use the app.
 
+### Upgrading from the version without a ledger
+
+The server refuses to start until old data is converted. Stop Spark, then:
+
+```bash
+mongodump --uri="<your MONGODB_URI>" --out=spark-backup   # 1. back up
+cd backend
+npm install
+npm run migrate                                           # 2. preview, changes nothing
+npm run migrate -- --apply                                # 3. convert
+npm start
+```
+
+The old records stay in the `transactions` collection; the new ones are in `ledger_transactions`. Displayed balances do not change. Older versions could store a wrong balance, so check yours and correct it on the Profile page if needed.
+
 ### Test
+
+MongoDB must be running. Tests use a temporary database with a random name and drop it afterwards.
 
 ```bash
 cd backend
 npm test
 ```
+
+To use another MongoDB, set `TEST_MONGODB_URI`.
 
 ## Features
 
@@ -107,9 +110,6 @@ See **backend/API.md** for full endpoint list (auth, profile, transactions, dash
 
 ## Database Models
 
-- **User:** name, email, password (hashed), cashAmount, bankAmount
-- **Transaction:** amount, type (income | expense), category, subcategory, paymentType (cash | bank), date, notes, userId
-
----
-
-Built with a clean separation of routes, controllers, and models; JWT protects all data routes.
+- **User:** name, email, password (hashed)
+- **Account:** name, type, opening balance. Every user starts with Cash and Bank.
+- **Transaction:** kind, amount in paise, date, account, category, subcategory, person or merchant, notes, source, history

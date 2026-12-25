@@ -1,248 +1,81 @@
 /**
- * Transaction controller - full CRUD, month/year filter, income/expense
- * All operations scoped to req.userId. Income increases balance; expense decreases.
+ * Transaction endpoints: read the request, call the service, shape the answer.
  */
-const Transaction = require('../models/Transaction');
-const User = require('../models/User');
+const transactionService = require('../services/transactionService');
+const { getDefaultAccounts, getCashAndBank } = require('../services/accountService');
+const { parseTransaction } = require('../validators/transactionValidator');
+const { parsePeriod } = require('../utils/dates');
+const { toRupees } = require('../utils/money');
+const { AppError, asyncHandler } = require('../utils/errors');
 
-const VALID_CATEGORIES = ['Groceries', 'Petrol', 'Merchant', 'People', 'Other'];
-const VALID_TYPES = ['income', 'expense'];
-const VALID_PAYMENT = ['cash', 'bank'];
-
-function validateTransactionBody(body, isUpdate = false, existingTransaction = null) {
-  const { amount, type, category, subcategory, senderName, paymentType, date, notes } = body;
-  const effectiveType = type ?? existingTransaction?.type;
-  if (!isUpdate) {
-    if (amount == null || amount <= 0) return 'Valid amount is required';
-    if (!type || !VALID_TYPES.includes(type)) return 'type must be "income" or "expense"';
-    if (type === 'expense' && (!category || !VALID_CATEGORIES.includes(category))) return 'Category is required for expense';
-    if (type === 'income' && (!senderName || typeof senderName !== 'string' || !senderName.trim())) return 'Sender name is required for income';
-    if (!paymentType || !VALID_PAYMENT.includes(paymentType)) return 'paymentType must be "cash" or "bank"';
-  } else {
-    if (amount != null && amount <= 0) return 'Amount must be positive';
-    if (type != null && !VALID_TYPES.includes(type)) return 'type must be "income" or "expense"';
-    if (effectiveType === 'expense' && category != null && category !== '' && !VALID_CATEGORIES.includes(category)) return 'Invalid category';
-    if (effectiveType === 'income' && senderName != null && typeof senderName === 'string' && !senderName.trim()) return 'Sender name is required for income';
-    if (paymentType != null && !VALID_PAYMENT.includes(paymentType)) return 'paymentType must be "cash" or "bank"';
-  }
-  return null;
+// The shape the pages already understand
+function present(tx, accounts) {
+  return {
+    _id: tx._id,
+    type: tx.kind,
+    direction: tx.direction,
+    amount: toRupees(tx.amountPaise),
+    date: tx.transactionDate,
+    category: tx.category,
+    subcategory: tx.subcategory,
+    senderName: tx.counterparty,
+    paymentType: tx.accountId.equals(accounts.cash._id) ? 'cash' : 'bank',
+    notes: tx.notes,
+    createdAt: tx.createdAt,
+    updatedAt: tx.updatedAt
+  };
 }
 
-/**
- * POST /api/transactions
- * Create transaction. Expense: deduct from cash/bank. Income: add to cash/bank.
- */
-const createTransaction = async (req, res) => {
-  try {
-    const err = validateTransactionBody(req.body);
-    if (err) return res.status(400).json({ success: false, message: err });
+async function balancesAfterChange(userId) {
+  const { cashPaise, bankPaise } = await getCashAndBank(userId);
+  const negative = [cashPaise < 0 && 'Cash', bankPaise < 0 && 'Bank'].filter(Boolean);
+  return {
+    cashAmount: toRupees(cashPaise),
+    bankAmount: toRupees(bankPaise),
+    // A warning, not a refusal: overdrafts and entries added out of order are real
+    ...(negative.length && { warning: `${negative.join(' and ')} balance is now below zero. Check for a missing income or a wrong balance.` })
+  };
+}
 
-    const { amount, type, category, subcategory, senderName, paymentType, date, notes } = req.body;
-    const user = await User.findById(req.userId);
-    if (!user) return res.status(404).json({ success: false, message: 'User not found' });
+const createTransaction = asyncHandler(async (req, res) => {
+  const accounts = await getDefaultAccounts(req.userId);
+  const tx = await transactionService.record(req.userId, { ...parseTransaction(req.body, accounts), source: 'manual' });
+  res.status(201).json({
+    success: true,
+    message: tx.kind === 'expense' ? 'Expense added' : 'Income added',
+    data: { transaction: present(tx, accounts), ...(await balancesAfterChange(req.userId)) }
+  });
+});
 
-    if (type === 'expense') {
-      const balance = paymentType === 'cash' ? user.cashAmount : user.bankAmount;
-      if (balance < amount) {
-        return res.status(400).json({
-          success: false,
-          message: `Insufficient ${paymentType} balance`
-        });
-      }
-    }
+const getTransactions = asyncHandler(async (req, res) => {
+  const period = parsePeriod(req.query);
+  const accounts = await getDefaultAccounts(req.userId);
+  const transactions = await transactionService.list(req.userId, period);
+  res.json({ success: true, data: { transactions: transactions.map((tx) => present(tx, accounts)) } });
+});
 
-    const transaction = await Transaction.create({
-      amount: Number(amount),
-      type,
-      category: type === 'income' ? '' : (category || 'Other'),
-      subcategory: subcategory || '',
-      senderName: type === 'income' ? (senderName || '').trim() : '',
-      paymentType,
-      date: date ? new Date(date) : new Date(),
-      notes: notes || '',
-      userId: req.userId
-    });
+const getTransaction = asyncHandler(async (req, res) => {
+  const tx = await transactionService.get(req.userId, req.params.id);
+  res.json({ success: true, data: { transaction: present(tx, await getDefaultAccounts(req.userId)) } });
+});
 
-    if (type === 'expense') {
-      if (paymentType === 'cash') user.cashAmount -= amount;
-      else user.bankAmount -= amount;
-    } else {
-      if (paymentType === 'cash') user.cashAmount += amount;
-      else user.bankAmount += amount;
-    }
-    await user.save();
+const updateTransaction = asyncHandler(async (req, res) => {
+  const accounts = await getDefaultAccounts(req.userId);
+  const tx = await transactionService.get(req.userId, req.params.id);
+  if (tx.kind !== 'income' && tx.kind !== 'expense') throw new AppError(400, 'Only income and expenses can be edited');
+  // Fields left out of the request keep their current value
+  const fields = parseTransaction({ ...present(tx, accounts), ...req.body }, accounts);
+  const updated = await transactionService.update(tx, fields);
+  res.json({
+    success: true,
+    message: 'Transaction updated',
+    data: { transaction: present(updated, accounts), ...(await balancesAfterChange(req.userId)) }
+  });
+});
 
-    res.status(201).json({
-      success: true,
-      message: type === 'expense' ? 'Expense added' : 'Income added',
-      data: { transaction, cashAmount: user.cashAmount, bankAmount: user.bankAmount }
-    });
-  } catch (err) {
-    console.error('Create transaction error:', err);
-    res.status(500).json({ success: false, message: err.message || 'Server error' });
-  }
-};
+const deleteTransaction = asyncHandler(async (req, res) => {
+  await transactionService.remove(await transactionService.get(req.userId, req.params.id));
+  res.json({ success: true, message: 'Transaction deleted', data: await balancesAfterChange(req.userId) });
+});
 
-/**
- * GET /api/transactions?month=MM&year=YYYY
- * List transactions for user, sorted by date desc. Optional month/year filter.
- */
-const getTransactions = async (req, res) => {
-  try {
-    const { month, year } = req.query;
-    const filter = { userId: req.userId };
-
-    if (month != null && year != null) {
-      const m = parseInt(month, 10);
-      const y = parseInt(year, 10);
-      if (m >= 1 && m <= 12 && y >= 1970 && y <= 2100) {
-        const start = new Date(y, m - 1, 1);
-        const end = new Date(y, m, 0, 23, 59, 59, 999);
-        filter.date = { $gte: start, $lte: end };
-      }
-    }
-
-    const transactions = await Transaction.find(filter)
-      .sort({ date: -1 })
-      .lean();
-
-    res.json({ success: true, data: { transactions } });
-  } catch (err) {
-    console.error('Get transactions error:', err);
-    res.status(500).json({ success: false, message: err.message || 'Server error' });
-  }
-};
-
-/**
- * GET /api/transactions/:id
- */
-const getTransaction = async (req, res) => {
-  try {
-    const transaction = await Transaction.findOne({ _id: req.params.id, userId: req.userId });
-    if (!transaction) return res.status(404).json({ success: false, message: 'Transaction not found' });
-    res.json({ success: true, data: { transaction } });
-  } catch (err) {
-    res.status(500).json({ success: false, message: err.message || 'Server error' });
-  }
-};
-
-/**
- * PUT /api/transactions/:id
- * Update transaction. Reverses old effect on balance, applies new effect.
- */
-const updateTransaction = async (req, res) => {
-  try {
-    const transaction = await Transaction.findOne({ _id: req.params.id, userId: req.userId });
-    if (!transaction) return res.status(404).json({ success: false, message: 'Transaction not found' });
-    const err = validateTransactionBody(req.body, true, transaction);
-    if (err) return res.status(400).json({ success: false, message: err });
-
-    const user = await User.findById(req.userId);
-
-    // Reverse old: if expense add back; if income subtract
-    if (transaction.type === 'expense') {
-      if (transaction.paymentType === 'cash') user.cashAmount += transaction.amount;
-      else user.bankAmount += transaction.amount;
-    } else {
-      if (transaction.paymentType === 'cash') user.cashAmount -= transaction.amount;
-      else user.bankAmount -= transaction.amount;
-    }
-
-    const updates = {};
-    if (req.body.amount != null) updates.amount = Number(req.body.amount);
-    if (req.body.type != null) updates.type = req.body.type;
-    if (req.body.category != null) updates.category = req.body.category;
-    if (req.body.subcategory != null) updates.subcategory = req.body.subcategory;
-    if (req.body.senderName != null) updates.senderName = String(req.body.senderName).trim();
-    if (req.body.paymentType != null) updates.paymentType = req.body.paymentType;
-    if (req.body.date != null) updates.date = new Date(req.body.date);
-    if (req.body.notes != null) updates.notes = req.body.notes;
-    const newType = updates.type ?? transaction.type;
-    if (newType === 'income') {
-      updates.category = '';
-      updates.senderName = (req.body.senderName != null ? String(req.body.senderName).trim() : transaction.senderName) || '';
-    }
-    if (newType === 'expense') {
-      updates.senderName = '';
-      updates.category = req.body.category ?? transaction.category ?? 'Other';
-    }
-    const newPayment = updates.paymentType ?? transaction.paymentType;
-    const newAmount = updates.amount ?? transaction.amount;
-
-    if (newType === 'expense') {
-      const balance = newPayment === 'cash' ? user.cashAmount : user.bankAmount;
-      if (balance < newAmount) {
-        // Rollback balance change we did above
-        if (transaction.type === 'expense') {
-          if (transaction.paymentType === 'cash') user.cashAmount -= transaction.amount;
-          else user.bankAmount -= transaction.amount;
-        } else {
-          if (transaction.paymentType === 'cash') user.cashAmount += transaction.amount;
-          else user.bankAmount += transaction.amount;
-        }
-        await user.save();
-        return res.status(400).json({ success: false, message: `Insufficient ${newPayment} balance` });
-      }
-    }
-
-    if (newType === 'expense') {
-      if (newPayment === 'cash') user.cashAmount -= newAmount;
-      else user.bankAmount -= newAmount;
-    } else {
-      if (newPayment === 'cash') user.cashAmount += newAmount;
-      else user.bankAmount += newAmount;
-    }
-
-    Object.assign(transaction, updates);
-    await transaction.save();
-    await user.save();
-
-    res.json({
-      success: true,
-      message: 'Transaction updated',
-      data: { transaction, cashAmount: user.cashAmount, bankAmount: user.bankAmount }
-    });
-  } catch (err) {
-    console.error('Update transaction error:', err);
-    res.status(500).json({ success: false, message: err.message || 'Server error' });
-  }
-};
-
-/**
- * DELETE /api/transactions/:id
- * Delete transaction and reverse its effect on balance.
- */
-const deleteTransaction = async (req, res) => {
-  try {
-    const transaction = await Transaction.findOne({ _id: req.params.id, userId: req.userId });
-    if (!transaction) return res.status(404).json({ success: false, message: 'Transaction not found' });
-
-    const user = await User.findById(req.userId);
-    if (transaction.type === 'expense') {
-      if (transaction.paymentType === 'cash') user.cashAmount += transaction.amount;
-      else user.bankAmount += transaction.amount;
-    } else {
-      if (transaction.paymentType === 'cash') user.cashAmount -= transaction.amount;
-      else user.bankAmount -= transaction.amount;
-    }
-    await transaction.deleteOne();
-    await user.save();
-
-    res.json({
-      success: true,
-      message: 'Transaction deleted',
-      data: { cashAmount: user.cashAmount, bankAmount: user.bankAmount }
-    });
-  } catch (err) {
-    console.error('Delete transaction error:', err);
-    res.status(500).json({ success: false, message: err.message || 'Server error' });
-  }
-};
-
-module.exports = {
-  createTransaction,
-  getTransactions,
-  getTransaction,
-  updateTransaction,
-  deleteTransaction
-};
+module.exports = { createTransaction, getTransactions, getTransaction, updateTransaction, deleteTransaction };

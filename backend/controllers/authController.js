@@ -4,87 +4,50 @@
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
 const { JWT_SECRET } = require('../middleware/auth');
+const { presentUser } = require('../services/userService');
+const { AppError, asyncHandler } = require('../utils/errors');
 
 const JWT_EXPIRY = '7d';
 
-/**
- * POST /api/auth/register
- * Create user with name, email, password (hashed). Returns user + token.
- */
-const register = async (req, res) => {
-  try {
-    const { name, email, password } = req.body;
-    if (!email || !password) {
-      return res.status(400).json({ success: false, message: 'Email and password are required' });
-    }
-    if (password.length < 6) {
-      return res.status(400).json({ success: false, message: 'Password must be at least 6 characters' });
-    }
-    const existing = await User.findOne({ email: email.trim().toLowerCase() });
-    if (existing) {
-      return res.status(400).json({ success: false, message: 'Email already registered' });
-    }
-    const user = await User.create({
-      name: (name || '').trim(),
-      email: email.trim().toLowerCase(),
-      password
-    });
-    const token = jwt.sign({ userId: user._id }, JWT_SECRET, { expiresIn: JWT_EXPIRY });
-    const userObj = user.toObject();
-    delete userObj.password;
-    res.status(201).json({
-      success: true,
-      message: 'Registered successfully',
-      data: { user: userObj, token }
-    });
-  } catch (err) {
-    console.error('Register error:', err);
-    res.status(500).json({ success: false, message: err.message || 'Server error' });
+function readCredentials({ email, password } = {}) {
+  if (typeof email !== 'string' || typeof password !== 'string' || !email.trim() || !password) {
+    throw new AppError(400, 'Email and password are required');
   }
-};
+  return { email: email.trim().toLowerCase(), password };
+}
 
-/**
- * POST /api/auth/login
- * Login with email/password; returns user + token.
- */
-const login = async (req, res) => {
-  try {
-    const { email, password } = req.body;
-    if (!email || !password) {
-      return res.status(400).json({ success: false, message: 'Email and password are required' });
-    }
-    const user = await User.findOne({ email: email.trim().toLowerCase() }).select('+password');
-    if (!user) {
-      return res.status(401).json({ success: false, message: 'Invalid email or password' });
-    }
-    const match = await user.comparePassword(password);
-    if (!match) {
-      return res.status(401).json({ success: false, message: 'Invalid email or password' });
-    }
-    const token = jwt.sign({ userId: user._id }, JWT_SECRET, { expiresIn: JWT_EXPIRY });
-    const userObj = user.toObject();
-    delete userObj.password;
-    res.json({
-      success: true,
-      message: 'Logged in successfully',
-      data: { user: userObj, token }
-    });
-  } catch (err) {
-    console.error('Login error:', err);
-    res.status(500).json({ success: false, message: err.message || 'Server error' });
-  }
-};
+async function sessionFor(user) {
+  return {
+    user: await presentUser(user),
+    token: jwt.sign({ userId: user._id }, JWT_SECRET, { expiresIn: JWT_EXPIRY })
+  };
+}
 
-/**
- * GET /api/auth/me
- * Return current user (requires auth).
- */
-const me = async (req, res) => {
+const register = asyncHandler(async (req, res) => {
+  const { email, password } = readCredentials(req.body);
+  const name = typeof req.body.name === 'string' ? req.body.name.trim() : '';
+  if (password.length < 6) throw new AppError(400, 'Password must be at least 6 characters');
+  if (await User.exists({ email })) throw new AppError(400, 'Email already registered');
+
+  let user;
   try {
-    res.json({ success: true, data: { user: req.user } });
+    user = await User.create({ name, email, password, ledgerVersion: 1 });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message || 'Server error' });
+    if (err.code === 11000) throw new AppError(400, 'Email already registered');
+    throw err;
   }
-};
+  res.status(201).json({ success: true, message: 'Registered successfully', data: await sessionFor(user) });
+});
+
+const login = asyncHandler(async (req, res) => {
+  const { email, password } = readCredentials(req.body);
+  const user = await User.findOne({ email }).select('+password');
+  if (!user || !(await user.comparePassword(password))) throw new AppError(401, 'Invalid email or password');
+  res.json({ success: true, message: 'Logged in successfully', data: await sessionFor(user) });
+});
+
+const me = asyncHandler(async (req, res) => {
+  res.json({ success: true, data: { user: await presentUser(req.user) } });
+});
 
 module.exports = { register, login, me };
