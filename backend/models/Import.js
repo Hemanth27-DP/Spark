@@ -3,6 +3,7 @@
  * How many rows are saved, waiting or skipped is counted from ImportRow, not kept here.
  */
 const mongoose = require('mongoose');
+const { protect } = require('../security/protect');
 
 const importSchema = new mongoose.Schema({
   userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
@@ -21,4 +22,6 @@ const importSchema = new mongoose.Schema({
 
 importSchema.index({ userId: 1, createdAt: -1 });
 
-module.exports = mongoose.model('Import', importSchema);
+module.exports = protect(mongoose.model('Import', importSchema), {
+  fields: ['fileName', 'source', 'notUnderstood', 'dateQuestion', 'closing']
+});

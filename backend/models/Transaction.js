@@ -6,6 +6,7 @@
  * left untouched by the migration (see LegacyTransaction).
  */
 const mongoose = require('mongoose');
+const { protect } = require('../security/protect');
 const { KINDS } = require('../config/transactionKinds');
 const { isCalendarDate } = require('../utils/dates');
 
@@ -70,7 +71,7 @@ transactionSchema.pre('validate', function () {
   }
 });
 
-transactionSchema.index({ userId: 1, transactionDate: -1, _id: -1 });
+transactionSchema.index({ userId: 1, deletedAt: 1 });
 transactionSchema.index({ userId: 1, importId: 1 }, { partialFilterExpression: { importId: { $exists: true } } });
 // The database itself refuses to store the same imported row twice
 transactionSchema.index(
@@ -78,4 +79,8 @@ transactionSchema.index(
   { unique: true, partialFilterExpression: { fingerprint: { $type: 'string' } } }
 );
 
-module.exports = mongoose.model('Transaction', transactionSchema);
+module.exports = protect(mongoose.model('Transaction', transactionSchema), {
+  fields: ['kind', 'direction', 'amountPaise', 'transactionDate', 'transactionTime', 'category', 'subcategory', 'counterparty',
+    'paymentMethod', 'notes', 'originalNarration', 'reference', 'upiId', 'balanceAfterPaise'],
+  lists: ['history']
+});

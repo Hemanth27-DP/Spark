@@ -20,9 +20,10 @@ backend/
   controllers/      read the request, call a service, send the answer
   services/         the money rules: recording, balances, reports, migration
   models/           database structure (User, Account, Transaction)
+  security/         encryption: the key, and the lock between models and database
   importing/        reads files into transactions, in a separate thread
   utils/            exact money and calendar dates
-  scripts/          npm run migrate
+  scripts/          npm run setup, backup, restore, encrypt and migrate
   test/             npm test
 frontend/           pages, scripts and styles
 ```
@@ -34,6 +35,7 @@ frontend/           pages, scripts and styles
 - **Dates are calendar days** such as `2025-11-15`. A time zone cannot move a transaction to another day or month.
 - **Nothing is silently lost.** An edit keeps the previous values, and a deleted transaction is hidden and no longer counted, not erased.
 - **Correcting a balance** adds a visible "Balance adjustment" once the account has transactions.
+- **Everything private is encrypted** before it is saved. See [Keeping your data private](#keeping-your-data-private).
 
 ## How importing works
 
@@ -64,46 +66,75 @@ Files and their passwords are used once in memory. They are not written to disk,
 
 ## Setup
 
-### Prerequisites
+You need [Node.js](https://nodejs.org) 22.13 or newer (check with `node --version`).
 
-- Node.js 22.13 or newer (the PDF reader needs it; check with `node --version`)
-- A MongoDB database. If you have none yet, pick one:
+**1. Create a free database** with [MongoDB Atlas](https://www.mongodb.com/cloud/atlas/register):
 
-| Choice | What to do | Good to know |
-|---|---|---|
-| **MongoDB Atlas** (online, has a free size) | [Create a cluster](https://www.mongodb.com/docs/atlas/getting-started/), add a database user, allow only your own IP address, and copy the connection string into `MONGODB_URI` | Nothing to install. Your data is stored on MongoDB's servers |
-| **Docker** | `docker run -d --name spark-mongo --restart unless-stopped -p 127.0.0.1:27017:27017 -v spark-data:/data/db mongo:7` | Your data stays on your computer. The default `MONGODB_URI` works |
-| **Installed** | Follow the [installation guide](https://www.mongodb.com/docs/manual/installation/) for your system | Same as Docker |
+1. Sign up and create a cluster of the **Free** size. Choose the region nearest to you.
+2. Click **Connect**. Add your current IP address, and create a database user. Copy its password.
+3. Choose **Drivers** and copy the connection string. It starts with `mongodb+srv://`.
 
-A new database needs no preparation: Spark creates what it needs at the first start. The upgrade steps further down are only for people who already used an older version.
-
-### Backend
+**2. Set up Spark:**
 
 ```bash
 cd backend
 npm install
-```
-
-Create `backend/.env` (required; copy `backend/.env.example`):
-
-- `PORT=5000`
-- `MONGODB_URI=mongodb://127.0.0.1:27017/expense-tracker`
-- `JWT_SECRET=` a private random value of at least 32 characters. The server will not start without it. Generate one with:
-
-```bash
-node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"
-```
-
-Never commit `.env`. Changing `JWT_SECRET` signs everyone out; no other data is affected.
-
-### Run
-
-```bash
-cd backend
+npm run setup     # asks for the connection string and creates your private keys
 npm start
 ```
 
-Open **http://localhost:5000**. Always use this address: pages opened as a file or through an editor's preview cannot reach the server. You’ll be redirected to **login** if not authenticated. Register a new account, then use the app.
+**3. Save a copy of your key.** Open `backend/.env` and keep the `DATA_KEY` line in a password manager. It unlocks everything you save. **If it is lost, nobody can read your data again.**
+
+Open **http://localhost:5000** and sign up. Without a mail service, the 6-digit code is printed in the window where Spark runs.
+
+Always use this address: pages opened as a file or through an editor's preview cannot reach the server.
+
+### If it does not start
+
+| Message | What to do |
+|---|---|
+| `Could not connect to any servers` or a timeout | Your internet address changed. In Atlas, open **Network Access** and add the current one |
+| `bad auth` | The user name or password is wrong. Correct `MONGODB_URI` in `backend/.env`; special characters in a password must be [escaped](https://www.mongodb.com/docs/atlas/troubleshoot-connection/) |
+| `DATA_KEY is not the key ...` | Put back the key you saved. Do not create a new one |
+
+### Free size limits
+
+The free Atlas size holds [0.5 GB](https://www.mongodb.com/docs/atlas/reference/free-shared-limitations/). 10,000 transactions take about 10 MB. It pauses after 30 days without use, and you can resume it in Atlas. It has no regular backups, so [make your own](#back-up-and-restore).
+
+### Back up and restore
+
+Nothing extra to install. Back up after every import, or once a week:
+
+```bash
+cd backend
+npm run backup
+```
+
+This saves everything to one file in the `spark-backup` folder and reads it back to check it. Then keep two things in **two different places**:
+
+- **The file:** copy it to a USB drive or cloud storage. It is encrypted, and Git ignores the folder.
+- **The key:** the `DATA_KEY` line from `backend/.env`, in a password manager. The backup cannot be opened without it.
+
+To put a backup back, for example after losing the database or the computer:
+
+1. On a new computer, run `npm install` and `npm run setup` first. Then replace the new `DATA_KEY` in `backend/.env` with **the one you saved**.
+2. Choose an empty database: in `MONGODB_URI`, change the name after the last `/`, for example from `/spark` to `/spark2`. Spark never restores over existing records.
+3. Run:
+
+```bash
+npm run restore -- ../spark-backup/<your file>
+npm start
+```
+
+Sign in with your usual email and password and compare the balances. Try this once before you rely on it; your original database stays untouched, and you can change the name back afterwards.
+
+### A database on your own computer instead
+
+```bash
+docker run -d --name spark-mongo --restart unless-stopped -p 127.0.0.1:27017:27017 -v spark-data:/data/db mongo:8
+```
+
+Or [install MongoDB](https://www.mongodb.com/docs/manual/installation/). Then press Enter when `npm run setup` asks for the connection string.
 
 ### Keeping your data private
 
@@ -112,18 +143,28 @@ Your records live in your MongoDB database, never in this repository.
 | What | How it is protected |
 |---|---|
 | Uploaded files and their passwords | Read in memory and dropped. Never stored or sent to an outside service |
-| Transactions, imports and accounts | Every request needs a login and only ever finds that user's own records |
-| Your password | Stored as a one-way bcrypt hash. Wrong guesses are limited |
+| Transactions, imports and accounts | Encrypted before they are saved. Every request needs a login and only ever finds that user's own records |
+| Your password | Stored as a one-way bcrypt hash, which is encrypted too. Wrong guesses are limited |
 | The server | Accepts connections from this computer only, and no other website can read its answers |
 | Statements and pictures in this folder | Ignored by Git, so they cannot be published by accident |
 
-**Not encrypted by Spark:** transactions, names and descriptions are readable text inside MongoDB, so anyone who can open
-the database or a backup can read them. To protect that:
+**What someone sees who opens the database or steals a backup**
 
-1. Turn on disk encryption: BitLocker (Windows), FileVault (Mac) or LUKS (Linux).
-2. Keep MongoDB on `127.0.0.1` (its default), or require a user name and password. With MongoDB Atlas, allow only your own IP address.
-3. Treat `mongodump` backups like bank statements.
-4. Set `HOST=0.0.0.0` only behind HTTPS. Without HTTPS, others on the network could read your password and data on the way.
+Spark encrypts each value on your computer before it goes to the database (AES-256-GCM, a new random nonce every time). MongoDB, and Atlas if you use it, only ever receives the locked values.
+
+| Encrypted | Still visible |
+|---|---|
+| Amounts, dates, income or spending, categories, notes, people, UPI IDs, references, the bank's own words | How many records there are, and when they were added to Spark |
+| Account names, types and opening balances | Which records belong to the same account, person or import (random ids only) |
+| Statement file names and rows waiting for review | Whether a record was typed in or imported, and whether it was deleted |
+| Your name, email and the password hash | |
+
+- **The key** is `DATA_KEY` in `backend/.env`. Never commit it, share it or change it. With a different key Spark refuses to start and changes nothing.
+- **Encryption cannot help** if someone gets into your computer: the key is there, and Spark has to open the data to show it to you. Lock your screen and turn on disk encryption: BitLocker (Windows), FileVault (Mac) or LUKS (Linux).
+- **Keep the database closed as well.** In Atlas, allow only your own IP address.
+- **Set `HOST=0.0.0.0` only behind HTTPS.** Without it, others on the network could read your password and data on the way.
+
+**For developers:** `security/protect.js` locks and unlocks values between the models and the database, so the rest of the code uses ordinary values. The database cannot search or add up encrypted fields. Read them with `services/ledger.js` and calculate there; a query that names one stops with an error. Emails, UPI IDs and other unique values also have a keyed fingerprint, so they can be found.
 
 ### Sign-up email
 
@@ -150,16 +191,19 @@ Skip this with a new, empty database. Otherwise the server refuses to start unti
 mongodump --uri="<your MONGODB_URI>" --out=spark-backup   # 1. back up
 cd backend
 npm install
-npm run migrate                                           # 2. preview, changes nothing
-npm run migrate -- --apply                                # 3. convert
+npm run setup                                             # 2. create DATA_KEY, then save a copy of it
+npm run migrate                                           # 3. preview, changes nothing
+npm run migrate -- --apply                                # 4. convert and encrypt
 npm start
 ```
 
-The old records stay in the `transactions` collection; the new ones are in `ledger_transactions`. Displayed balances do not change. Older versions could store a wrong balance, so check yours and correct it on the Profile page if needed.
+For a database that already has the ledger but is not encrypted, run `npm run encrypt` instead of the two `migrate` commands. Backups from before encryption stay readable, so store them safely or delete them once you have checked the result.
+
+The old records stay, encrypted, in the `transactions` collection; the new ones are in `ledger_transactions`. Displayed balances do not change. Older versions could store a wrong balance, so check yours and correct it on the Profile page if needed.
 
 ### Test
 
-MongoDB must be running. Tests use a temporary database with a random name and drop it afterwards.
+A MongoDB on your computer must be running (see above); do not use your Atlas database. Tests use a temporary database with a random name and drop it afterwards.
 
 ```bash
 cd backend

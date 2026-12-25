@@ -6,6 +6,7 @@
  */
 const mongoose = require('mongoose');
 const Transaction = require('../models/Transaction');
+const { readTransactions, during } = require('./ledger');
 const { AppError } = require('../utils/errors');
 const { requireOwnAccounts } = require('./accountService');
 
@@ -33,11 +34,7 @@ async function get(userId, id) {
   return tx;
 }
 
-function list(userId, period) {
-  const filter = { userId, deletedAt: null };
-  if (period) filter.transactionDate = { $gte: period.from, $lt: period.before };
-  return Transaction.find(filter).sort({ transactionDate: -1, _id: -1 });
-}
+const list = (userId, period) => readTransactions(userId, { where: during(period) });
 
 /**
  * Saves only if nobody else changed the record since it was read (same revision),

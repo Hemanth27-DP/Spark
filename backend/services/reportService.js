@@ -2,49 +2,44 @@
  * Income and spending totals, always by transaction date.
  * Transfers, card bill payments and adjustments never appear here.
  */
-const Transaction = require('../models/Transaction');
+const { readTransactions, during } = require('./ledger');
 const { KINDS } = require('../config/transactionKinds');
 
-const SPENDING_KINDS = ['expense', 'loan_payment'];
-
-const inPeriod = (userId, period) => ({
-  userId,
-  deletedAt: null,
-  ...(period && { transactionDate: { $gte: period.from, $lt: period.before } })
-});
-
-// Refunds and reversed expenses count as negative spending
-const SPENDING_MATCH = { $or: [{ kind: { $in: [...SPENDING_KINDS, 'refund'] } }, { kind: 'reversal', direction: 'in' }] };
-const SPENDING_AMOUNT = { $cond: [{ $in: ['$kind', SPENDING_KINDS] }, '$amountPaise', { $multiply: ['$amountPaise', -1] }] };
+/** What a transaction adds to spending. Refunds and reversed expenses lower it; most kinds add nothing. */
+function spendingOf({ kind, direction, amountPaise }) {
+  if (KINDS[kind].report === 'spending' && kind !== 'refund') return amountPaise;
+  return kind === 'refund' || (kind === 'reversal' && direction === 'in') ? -amountPaise : null;
+}
 
 async function getTotals(userId, period) {
-  const groups = await Transaction.aggregate([
-    { $match: inPeriod(userId, period) },
-    { $group: { _id: { kind: '$kind', direction: '$direction' }, total: { $sum: '$amountPaise' } } }
-  ]);
   const totals = { incomePaise: 0, spendingPaise: 0, investmentPaise: 0 };
-  for (const { _id: { kind, direction }, total } of groups) {
-    const { report } = KINDS[kind];
-    if (kind === 'reversal') totals[direction === 'in' ? 'spendingPaise' : 'incomePaise'] -= total;
-    else if (kind === 'refund') totals.spendingPaise -= total;
-    else if (report) totals[`${report}Paise`] += total;
+  for (const tx of await readTransactions(userId, { fields: 'kind direction amountPaise', where: during(period) })) {
+    const { report } = KINDS[tx.kind];
+    const spending = spendingOf(tx);
+    if (spending !== null) totals.spendingPaise += spending;
+    else if (tx.kind === 'reversal') totals.incomePaise -= tx.amountPaise;
+    else if (report) totals[`${report}Paise`] += tx.amountPaise;
   }
   return totals;
 }
 
-function getSpendingByCategory(userId, period) {
-  return Transaction.aggregate([
-    { $match: { ...inPeriod(userId, period), ...SPENDING_MATCH } },
-    { $group: { _id: '$category', total: { $sum: SPENDING_AMOUNT } } }
-  ]);
+/** Adds up spending per group: [{ _id, total }], largest first. */
+async function groupSpending(userId, period, idOf, wanted = () => true) {
+  const groups = new Map();
+  const fields = 'kind direction amountPaise accountId category subcategory';
+  for (const tx of await readTransactions(userId, { fields, where: (t) => during(period)(t) && wanted(t) })) {
+    const spending = spendingOf(tx);
+    if (spending === null) continue;
+    const _id = idOf(tx);
+    const key = JSON.stringify(_id);
+    groups.set(key, { _id, total: (groups.get(key)?.total || 0) + spending });
+  }
+  return [...groups.values()].sort((a, b) => b.total - a.total);
 }
 
-function getCategoryBreakdown(userId, category, period) {
-  return Transaction.aggregate([
-    { $match: { ...inPeriod(userId, period), ...SPENDING_MATCH, category } },
-    { $group: { _id: { accountId: '$accountId', subcategory: '$subcategory' }, total: { $sum: SPENDING_AMOUNT } } },
-    { $sort: { total: -1 } }
-  ]);
-}
+const getSpendingByCategory = (userId, period) => groupSpending(userId, period, (tx) => tx.category);
+
+const getCategoryBreakdown = (userId, category, period) =>
+  groupSpending(userId, period, ({ accountId, subcategory }) => ({ accountId, subcategory }), (tx) => tx.category === category);
 
 module.exports = { getTotals, getSpendingByCategory, getCategoryBreakdown };

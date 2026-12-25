@@ -4,6 +4,7 @@
  * opening balance + money in - money out, so it cannot disagree with the records.
  */
 const mongoose = require('mongoose');
+const { protect } = require('../security/protect');
 
 const integer = { validator: Number.isSafeInteger, message: 'must be whole paise' };
 
@@ -16,6 +17,7 @@ const accountSchema = new mongoose.Schema({
   openingHistory: [{ _id: false, at: Date, reason: { type: String, maxlength: 60 }, beforePaise: Number }],
   // Money from each import that the balance already included: import id -> paise
   alreadyCounted: { type: Map, of: Number, default: undefined },
+  revision: { type: Number, default: 0 }, // goes up when the opening balance changes
   // 'cash' and 'bank' mark the two accounts every user starts with
   systemKey: { type: String, enum: ['cash', 'bank'] }
 }, { timestamps: true });
@@ -25,4 +27,7 @@ accountSchema.index(
   { unique: true, partialFilterExpression: { systemKey: { $type: 'string' } } }
 );
 
-module.exports = mongoose.model('Account', accountSchema);
+module.exports = protect(mongoose.model('Account', accountSchema), {
+  fields: ['name', 'type', 'openingBalancePaise', 'alreadyCounted'],
+  lists: ['openingHistory']
+});

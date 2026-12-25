@@ -1,7 +1,9 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
 const mongoose = require('mongoose');
-const { useTestApp, request } = require('./helpers/testApp');
+const { useTestApp, request, newUser } = require('./helpers/testApp');
+const { encryptDatabase } = require('../services/encryptionService');
 const { migrate, countUnmigratedUsers } = require('../services/migrationService');
 const LegacyTransaction = require('../models/LegacyTransaction');
 const Transaction = require('../models/Transaction');
@@ -10,8 +12,8 @@ const bcrypt = require('bcryptjs');
 
 useTestApp();
 const oid = () => new mongoose.Types.ObjectId();
-const users = () => mongoose.connection.collection('users');
-const oldTransactions = () => mongoose.connection.collection('transactions');
+const users = () => mongoose.connection.db.collection('users');
+const oldTransactions = () => mongoose.connection.db.collection('transactions');
 
 // Writes straight to the database, exactly as the old version stored things
 async function oldUser(cashAmount, bankAmount, records) {
@@ -50,6 +52,13 @@ test('migration previews, converts exactly, keeps originals and can be repeated'
     assert.equal(await countUnmigratedUsers(), 0);
   });
 
+  await t.test('everything old and new is encrypted, and doing it twice changes nothing', async () => {
+    assert.ok(await encryptDatabase() > 0);
+    assert.equal(await encryptDatabase(), 0);
+    const stored = JSON.stringify([await users().find().toArray(), await oldTransactions().find().toArray(), await mongoose.connection.db.collection('ledger_transactions').find().toArray()]);
+    for (const text of ['Rahul', 'Petrol', 'trip', 'example.test', '500.1', '50010', '$2']) assert.ok(!stored.includes(text), text);
+  });
+
   await t.test('balances, dates and text are preserved', async () => {
     const { body } = await request('POST', '/api/auth/login', { email: `${a}@example.test`, password: 'secret1' });
     const { token, user } = body.data;
@@ -66,11 +75,26 @@ test('migration previews, converts exactly, keeps originals and can be repeated'
 
   await t.test('originals are untouched and a second run does nothing', async () => {
     assert.equal(await LegacyTransaction.countDocuments(), 4);
-    assert.equal(JSON.stringify(await oldTransactions().find().toArray()), JSON.stringify(JSON.parse(before)[1]));
+    const originals = await LegacyTransaction.find().lean();
+    const byId = (records) => Object.fromEntries(records.map((r) => [r._id, r]));
+    assert.deepEqual(byId(JSON.parse(JSON.stringify(originals))), byId(JSON.parse(before)[1]));
     assert.equal((await migrate({ apply: true })).plans.length, 0);
     assert.equal(await Transaction.countDocuments(), 4);
     assert.ok(await users().findOne({ _id: empty, ledgerVersion: 1 }));
   });
+});
+
+test('import records from before encryption are still recognised as duplicates', async () => {
+  const u = await newUser();
+  const file = 'Date,Narration,Debit,Credit\n03/11/2025,UPI-MADEUP STORE,250.00,\n';
+  assert.equal((await u.upload({ file })).status, 201);
+  // Put back what the version without encryption stored
+  const sha = (text) => crypto.createHash('sha256').update(text).digest('hex');
+  const imports = mongoose.connection.db.collection('imports');
+  await imports.updateMany({ userId: u.id }, { $set: { fileHash: sha(file), fileName: 'statement.csv' } });
+  await encryptDatabase();
+  const again = (await u.upload({ file })).body.data.import;
+  assert.ok(JSON.stringify((await u.call('GET', `/api/imports/${again._id}`)).body).includes('uploadedAt'));
 });
 
 test('one unreadable record stops the whole migration and is reported', async () => {

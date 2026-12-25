@@ -3,6 +3,7 @@
  * It becomes a real transaction only when it is saved, and reports never read it.
  */
 const mongoose = require('mongoose');
+const { protect } = require('../security/protect');
 const { KINDS } = require('../config/transactionKinds');
 
 const { ObjectId, Mixed } = mongoose.Schema.Types;
@@ -44,4 +45,6 @@ const importRowSchema = new mongoose.Schema({
 
 importRowSchema.index({ userId: 1, importId: 1, rowNumber: 1 }, { unique: true });
 
-module.exports = mongoose.model('ImportRow', importRowSchema);
+module.exports = protect(mongoose.model('ImportRow', importRowSchema), {
+  fields: ['extracted', 'fields', 'personMatch', 'match', 'confirmed']
+});
