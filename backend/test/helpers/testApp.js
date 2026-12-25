@@ -81,4 +81,4 @@ async function newUser() {
   };
 }
 
-module.exports = { useTestApp, request, newUser, PASSWORD };
+module.exports = { useTestApp, request, baseUrl: () => base, newUser, PASSWORD };
