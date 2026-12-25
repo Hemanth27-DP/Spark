@@ -64,11 +64,17 @@ cd backend
 npm install
 ```
 
-Create `.env` (optional):
+Create `backend/.env` (required; copy `backend/.env.example`):
 
 - `PORT=5000`
 - `MONGODB_URI=mongodb://127.0.0.1:27017/expense-tracker`
-- `JWT_SECRET=your-secret-key` (change in production)
+- `JWT_SECRET=` a private random value of at least 32 characters. The server will not start without it. Generate one with:
+
+```bash
+node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"
+```
+
+Never commit `.env`. Changing `JWT_SECRET` signs everyone out; no other data is affected.
 
 ### Run
 
@@ -78,6 +84,13 @@ npm start
 ```
 
 Open **http://localhost:5000**. You’ll be redirected to **login** if not authenticated. Register a new account, then use the app.
+
+### Test
+
+```bash
+cd backend
+npm test
+```
 
 ## Features
 

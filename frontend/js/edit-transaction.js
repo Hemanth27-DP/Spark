@@ -77,13 +77,13 @@
             </div>
             <div>
               <label for="subcategory" class="block text-sm font-medium text-slate-300 mb-1">Subcategory (optional)</label>
-              <input type="text" id="subcategory" value="${(t.subcategory || '').replace(/"/g, '&quot;')}" class="w-full px-4 py-2.5 bg-slate-900 border border-slate-600 rounded-lg text-white focus:ring-2 focus:ring-blue-500">
+              <input type="text" id="subcategory" value="${escapeHtml(t.subcategory)}" class="w-full px-4 py-2.5 bg-slate-900 border border-slate-600 rounded-lg text-white focus:ring-2 focus:ring-blue-500">
             </div>
           </div>
           <div id="edit-income-fields" class="${t.type === 'expense' ? 'hidden' : ''}">
             <div>
               <label for="senderName" class="block text-sm font-medium text-slate-300 mb-1">Sender Name *</label>
-              <input type="text" id="senderName" value="${(t.senderName || '').replace(/"/g, '&quot;')}" class="w-full px-4 py-2.5 bg-slate-900 border border-slate-600 rounded-lg text-white focus:ring-2 focus:ring-blue-500">
+              <input type="text" id="senderName" value="${escapeHtml(t.senderName)}" class="w-full px-4 py-2.5 bg-slate-900 border border-slate-600 rounded-lg text-white focus:ring-2 focus:ring-blue-500">
             </div>
           </div>
           <div>
@@ -99,7 +99,7 @@
           </div>
           <div>
             <label for="notes" class="block text-sm font-medium text-slate-300 mb-1">Notes (optional)</label>
-            <textarea id="notes" rows="2" class="w-full px-4 py-2.5 bg-slate-900 border border-slate-600 rounded-lg text-white resize-none focus:ring-2 focus:ring-blue-500">${(t.notes || '').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</textarea>
+            <textarea id="notes" rows="2" class="w-full px-4 py-2.5 bg-slate-900 border border-slate-600 rounded-lg text-white resize-none focus:ring-2 focus:ring-blue-500">${escapeHtml(t.notes)}</textarea>
           </div>
           <button type="submit" id="btn-submit" class="w-full py-2.5 bg-blue-600 hover:bg-blue-500 text-white font-semibold rounded-lg transition">Save changes</button>
         </form>
