@@ -15,7 +15,7 @@ backend/
   app.js            the Express app: middleware, routes, errors
   config/           settings, database connection, meaning of each transaction kind
   routes/           web addresses -> controllers
-  middleware/       sign-in check, error handling
+  middleware/       sign-in check, sign-up limits, error handling
   validators/       check and convert what the browser sends
   controllers/      read the request, call a service, send the answer
   services/         the money rules: recording, balances, reports, migration
@@ -83,6 +83,23 @@ npm start
 
 Open **http://localhost:5000**. You’ll be redirected to **login** if not authenticated. Register a new account, then use the app.
 
+### Sign-up email
+
+New people get a 6-digit code by email, and their profile is created once they enter it. People who already have a profile sign in as before.
+
+Without a mail service, Spark still works for trying out: the code is printed in the window where the server runs. To send real emails, fill in these lines in `backend/.env` and restart:
+
+```bash
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=465
+SMTP_USER=you@gmail.com
+SMTP_PASS=                # an app password, written without spaces
+```
+
+For Gmail, turn on 2-Step Verification and create an [app password](https://support.google.com/accounts/answer/185833). Your normal password will not work. Other mail services give you their own host, port, user and password.
+
+At startup Spark prints `Email is ready`, or says what is wrong. On a live site, set `NODE_ENV=production` so codes are never printed.
+
 ### Upgrading from the version without a ledger
 
 The server refuses to start until old data is converted. Stop Spark, then:
@@ -111,7 +128,7 @@ To use another MongoDB, set `TEST_MONGODB_URI`.
 
 ## Features
 
-- **Auth:** Register, login, JWT. All expense/transaction data is per user.
+- **Auth:** Sign-up with an emailed code, login, JWT. All expense/transaction data is per user.
 - **Dashboard:** Cash & bank balance, total expenses, total income, monthly filter, category summary.
 - **Transactions:** Add **income** or **expense** (category, subcategory, payment type, date, notes). Full CRUD; list supports month/year filter.
 - **Import:** PDF (also locked ones), .xlsx, .xls, CSV and pasted text, with review, duplicate warnings and history.
@@ -127,6 +144,7 @@ See **backend/API.md** for full endpoint list (auth, profile, transactions, dash
 ## Database Models
 
 - **User:** name, email, password (hashed)
+- **PendingSignup:** a sign-up waiting for its emailed code. MongoDB deletes it after 24 hours.
 - **Account:** name, type, opening balance. Every user starts with Cash and Bank.
 - **Transaction:** kind, amount in paise, date, account, category, subcategory, person or merchant, notes, source, history
 - **Import:** one uploaded file: name, account, what was found. Not the file itself.
