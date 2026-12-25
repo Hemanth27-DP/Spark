@@ -15,9 +15,9 @@ const userSchema = new mongoose.Schema({
   bankAmount: { type: Number, select: false }
 }, { timestamps: true });
 
-// Hash password before saving
+// Hash password before saving. A finished sign-up already holds a hashed one.
 userSchema.pre('save', async function () {
-  if (this.isModified('password')) this.password = await bcrypt.hash(this.password, 10);
+  if (this.isModified('password') && !this.$locals.passwordIsHashed) this.password = await bcrypt.hash(this.password, 10);
 });
 
 userSchema.methods.comparePassword = function (candidatePassword) {

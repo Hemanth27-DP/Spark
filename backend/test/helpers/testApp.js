@@ -4,6 +4,8 @@
  * means tests can never touch real data.
  */
 process.env.JWT_SECRET = 'test-only-'.repeat(5);
+// Never send real email from a test
+for (const key of ['SMTP_HOST', 'SMTP_PORT', 'SMTP_USER', 'SMTP_PASS', 'MAIL_FROM', 'NODE_ENV']) delete process.env[key];
 const crypto = require('node:crypto');
 const { before, after } = require('node:test');
 const mongoose = require('mongoose');
@@ -11,6 +13,7 @@ const app = require('../../app');
 const Account = require('../../models/Account');
 const Transaction = require('../../models/Transaction');
 const User = require('../../models/User');
+const PendingSignup = require('../../models/PendingSignup');
 
 const PASSWORD = 'secret1';
 let base;
@@ -22,7 +25,7 @@ function useTestApp() {
       dbName: `spark_test_${crypto.randomBytes(6).toString('hex')}`,
       serverSelectionTimeoutMS: 5000
     });
-    await Promise.all([Account.init(), Transaction.init(), User.init()]);
+    await Promise.all([Account.init(), Transaction.init(), User.init(), PendingSignup.init()]);
     server = await new Promise((resolve) => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });
     base = `http://127.0.0.1:${server.address().port}`;
   });
@@ -44,7 +47,9 @@ async function request(method, path, body, token) {
 
 async function newUser() {
   const email = `${crypto.randomUUID()}@example.test`;
-  const { body } = await request('POST', '/api/auth/register', { email, password: PASSWORD });
+  // Made directly: signing up needs an emailed code, which signup.test.js covers
+  await User.create({ email, password: PASSWORD, ledgerVersion: 1 });
+  const { body } = await request('POST', '/api/auth/login', { email, password: PASSWORD });
   const { token, user } = body.data;
   const call = (method, path, data) => request(method, path, data, token);
   const add = (type) => (amount, extra = {}) => call('POST', '/api/transactions', {
