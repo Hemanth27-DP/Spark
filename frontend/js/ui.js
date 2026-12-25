@@ -15,6 +15,13 @@
     return el;
   }
 
+  // Make user-entered text safe to place inside an HTML template or attribute
+  function escapeHtml(value) {
+    return String(value ?? '').replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
   function showToast(type, message) {
     const container = ensureToastContainer();
     const toast = document.createElement('div');
@@ -94,6 +101,7 @@
     form.querySelectorAll('.border-red-500').forEach(el => el.classList.remove('border-red-500'));
   }
 
+  global.escapeHtml = escapeHtml;
   global.showToast = showToast;
   global.openModal = openModal;
   global.closeModal = closeModal;

@@ -1,0 +1,4 @@
+# Private settings: never commit
+.env
+.env.*
+!.env.example

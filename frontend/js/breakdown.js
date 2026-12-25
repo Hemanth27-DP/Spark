@@ -70,7 +70,7 @@
           <ul class="space-y-1">
             ${(ptData.subcategories || []).map(s => `
               <li class="flex justify-between text-sm py-1.5 px-3 bg-slate-800/30 rounded-lg">
-                <span class="text-slate-400">${s.name}</span>
+                <span class="text-slate-400">${escapeHtml(s.name)}</span>
                 <span class="text-blue-400 font-medium">${formatMoney(s.amount)}</span>
               </li>
             `).join('')}

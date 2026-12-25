@@ -6,6 +6,16 @@ require('dotenv').config();
 const path = require('path');
 const express = require('express');
 const cors = require('cors');
+const { requireJwtSecret } = require('./config/env');
+
+// Stop here with a readable message rather than run with a guessable login secret
+try {
+  requireJwtSecret();
+} catch (err) {
+  console.error('Cannot start server: ' + err.message);
+  process.exit(1);
+}
+
 const connectDB = require('./config/db');
 const authRoutes = require('./routes/authRoutes');
 const profileRoutes = require('./routes/profileRoutes');
@@ -14,6 +24,12 @@ const dashboardRoutes = require('./routes/dashboardRoutes');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
+
+// Second line of defence against injected HTML: block inline event handlers, frames and plugins
+app.use((req, res, next) => {
+  res.setHeader('Content-Security-Policy', "script-src-attr 'none'; frame-src 'none'; object-src 'none'; base-uri 'self'");
+  next();
+});
 
 // Middleware
 app.use(cors());

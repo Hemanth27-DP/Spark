@@ -3,8 +3,9 @@
  */
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
+const { requireJwtSecret } = require('../config/env');
 
-const JWT_SECRET = process.env.JWT_SECRET || 'your-secret-key-change-in-production';
+const JWT_SECRET = requireJwtSecret();
 
 const auth = async (req, res, next) => {
   try {

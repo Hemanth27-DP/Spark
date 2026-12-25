@@ -62,9 +62,9 @@
       const title = isExpense ? (t.category + (t.subcategory ? ' · ' + t.subcategory : '')) : (t.senderName ? 'From: ' + t.senderName : 'Income');
       return `<div class="flex items-center justify-between p-4 bg-slate-800/50 border border-slate-700 rounded-xl hover:border-slate-600 transition-all duration-200 group" data-id="${t._id}">
         <div class="flex-1 min-w-0">
-          <div class="font-medium text-slate-200">${title}</div>
-          <div class="text-sm text-slate-400">${formatDate(t.date)} · ${t.paymentType}</div>
-          ${t.notes ? `<div class="text-xs text-slate-500 mt-1 truncate">${t.notes}</div>` : ''}
+          <div class="font-medium text-slate-200">${escapeHtml(title)}</div>
+          <div class="text-sm text-slate-400">${formatDate(t.date)} · ${escapeHtml(t.paymentType)}</div>
+          ${t.notes ? `<div class="text-xs text-slate-500 mt-1 truncate">${escapeHtml(t.notes)}</div>` : ''}
         </div>
         <div class="flex items-center gap-2">
           <span class="${amountClass} font-semibold">${sign}${formatMoney(t.amount)}</span>
