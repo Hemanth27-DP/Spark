@@ -1,7 +1,8 @@
 /**
  * API helper - base URL, auth token, fetch wrappers for backend
  */
-const API_BASE = 'http://localhost:5000';
+// Always the server that sent this page. Other addresses are not allowed to call it.
+const API_BASE = window.location.origin;
 const TOKEN_KEY = 'expense_tracker_token';
 
 function getToken() {

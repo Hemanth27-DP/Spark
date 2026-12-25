@@ -81,7 +81,27 @@ cd backend
 npm start
 ```
 
-Open **http://localhost:5000**. You’ll be redirected to **login** if not authenticated. Register a new account, then use the app.
+Open **http://localhost:5000**. Always use this address: pages opened as a file or through an editor's preview cannot reach the server. You’ll be redirected to **login** if not authenticated. Register a new account, then use the app.
+
+### Keeping your data private
+
+Your records live in your MongoDB database, never in this repository.
+
+| What | How it is protected |
+|---|---|
+| Uploaded files and their passwords | Read in memory and dropped. Never stored or sent to an outside service |
+| Transactions, imports and accounts | Every request needs a login and only ever finds that user's own records |
+| Your password | Stored as a one-way bcrypt hash. Wrong guesses are limited |
+| The server | Accepts connections from this computer only, and no other website can read its answers |
+| Statements and pictures in this folder | Ignored by Git, so they cannot be published by accident |
+
+**Not encrypted by Spark:** transactions, names and descriptions are readable text inside MongoDB, so anyone who can open
+the database or a backup can read them. To protect that:
+
+1. Turn on disk encryption: BitLocker (Windows), FileVault (Mac) or LUKS (Linux).
+2. Keep MongoDB on `127.0.0.1` (its default), or require a user name and password. With MongoDB Atlas, allow only your own IP address.
+3. Treat `mongodump` backups like bank statements.
+4. Set `HOST=0.0.0.0` only behind HTTPS. Without HTTPS, others on the network could read your password and data on the way.
 
 ### Sign-up email
 
