@@ -64,3 +64,14 @@ test('huge or unsupported pictures are refused before they are opened', async ()
   await assert.rejects(extract({ bytes: Buffer.from('GIF89a' + '\0'.repeat(40), 'latin1') }), { code: 'IMAGE_TYPE', status: 415 });
   await assert.rejects(extract({ bytes: Buffer.concat([Buffer.from('\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x10\0\0\0\x10', 'latin1'), Buffer.alloc(20)]) }), { code: 'UNREADABLE' });
 });
+
+test('a list that says "Paid from" means money out, and a moved or missing pm never becomes a morning time', () => {
+  const pay = (y, name, amount, ...rest) => [[y, [10, name], [400, `₹${amount}`, { rupee: true, amount }]], ...rest];
+  const { transactions } = readScreenshot(words(
+    ...pay(900, 'ASHA V', '20', [860, [10, '23 Dec 2025, 8:40 pm'], [300, 'Paid from']]),
+    ...pay(700, 'KIRAN M', '22', [660, [10, '23 Dec 2025, 8:37'], [300, 'Paid from']], [650, [220, 'pm']]),
+    ...pay(500, 'LAKE STORES', '30', [460, [10, '22 Dec 2025, 7:16'], [300, 'Paid from']])
+  ));
+  assert.deepEqual(transactions.map((t) => [t.counterparty, t.direction, t.transactionTime]),
+    [['ASHA V', 'out', '20:40'], ['KIRAN M', 'out', '20:37'], ['LAKE STORES', 'out', null]]);
+});

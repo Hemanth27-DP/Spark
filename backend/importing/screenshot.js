@@ -52,6 +52,21 @@ function dateFields(text, order, heading) {
   };
 }
 
+const HALF_OF_DAY = /(?:^|[\s\d])([ap])\.?\s?m\b/i;
+
+/**
+ * Pictures can lose or move the 'pm' of '8:37 pm', and 08:37 would then be a wrong time that
+ * looks right. The nearby words are searched for it, and without it the time stays empty.
+ */
+function pictureTime(dated, words, all) {
+  const time = findTime(dated);
+  if (!time || /\d[:.]\d{2}\s*[ap]\.?\s?m\b/i.test(dated)) return time || null;
+  const half = HALF_OF_DAY.exec(words.replace(dated, `${dated} `))?.[1];
+  const hour = Number(time.slice(0, 2));
+  if (half && hour >= 1 && hour <= 12) return findTime(`${hour}:${time.slice(3)} ${half}m`);
+  return HALF_OF_DAY.test(all) ? null : time;
+}
+
 function build(fields, words) {
   const narration = words.replace(/\s+/g, ' ').trim().slice(0, 2000);
   return {
@@ -105,7 +120,7 @@ function readReceipt(lines, order) {
   const dated = lines.map(textOf).find((t) => findDate(t)) || all;
   return build({
     ...dateFields(dated, order),
-    transactionTime: findTime(dated) || null,
+    transactionTime: pictureTime(dated, all, all),
     amountPaise: paiseOf(main), amountText: main.text,
     direction: side,
     counterparty: cleanName(counterparty), upiId: findUpiId(lines, side), reference: findReference(lines),
@@ -127,12 +142,13 @@ function splitBlocks(lines) {
 }
 
 function readList(lines, order) {
+  const all = lines.map(textOf).join('\n');
   const transactions = [];
   let heading = null;
   let section = [];
   const finish = () => {
     if (section.some((l) => l.cells.some((c) => c.rupee))) {
-      for (const block of splitBlocks(section)) transactions.push(readListItem(block, order, heading));
+      for (const block of splitBlocks(section)) transactions.push(readListItem(block, order, heading, all));
     }
     section = [];
   };
@@ -152,18 +168,19 @@ function readList(lines, order) {
   return transactions.map(({ signShown, ...t }) => (t.direction || !marked ? t : { ...t, direction: 'out' }));
 }
 
-function readListItem(block, order, heading) {
+function readListItem(block, order, heading, all) {
   const cells = block.flatMap((l) => l.cells);
   const money = cells.find((c) => c.rupee);
   const words = block.map(textOf).join(' · ');
   const label = cells.find((c) => OUT.test(c.text) || IN.test(c.text));
-  const side = money.sign || (!label ? null : OUT.test(label.text) ? 'out' : 'in');
+  // 'Paid from <bank>' is how some apps mark money that went out
+  const side = money.sign || (/\bpaid from\b/i.test(words) ? 'out' : !label ? null : OUT.test(label.text) ? 'out' : 'in');
   const inline = cells.map((c) => c.text.replace(side === 'in' ? FROM : TO, '')).find((t, i) => t !== cells[i].text && hasName(t));
   const name = inline || cells.find((c) => !c.rupee && hasName(c.text) && !LABEL.test(c.text) && !findDate(c.text) && !FAILED.test(c.text))?.text || '';
   const dated = block.map(textOf).find((t) => findDate(t)) || words;
   return build({
     ...dateFields(dated, order, heading),
-    transactionTime: findTime(dated) || null,
+    transactionTime: pictureTime(dated, words, all),
     amountPaise: paiseOf(money), amountText: money.text,
     direction: side, signShown: money.sign,
     counterparty: cleanName(name), upiId: (UPI_ID.exec(words) || []).slice(1).join('@').toLowerCase(),
