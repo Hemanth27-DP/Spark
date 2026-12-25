@@ -49,7 +49,7 @@
     try {
       const { data } = await apiGet('/api/transactions/' + id);
       const t = data.transaction;
-      const dateStr = new Date(t.date).toISOString().slice(0, 10);
+      const dateStr = t.date;
       container.innerHTML = `
         <form id="edit-form" class="space-y-4">
           <div>
@@ -132,10 +132,10 @@
           return;
         }
 
-        const body = { amount, type, paymentType, date, notes: notes || undefined };
+        const body = { amount, type, paymentType, date, notes };
         if (type === 'expense') {
           body.category = category || 'Other';
-          if (subcategory) body.subcategory = subcategory;
+          body.subcategory = subcategory;
         } else {
           body.senderName = senderName;
         }

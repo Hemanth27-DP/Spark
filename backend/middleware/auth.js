@@ -29,7 +29,7 @@ const auth = async (req, res, next) => {
     if (err.name === 'TokenExpiredError') {
       return res.status(401).json({ success: false, message: 'Token expired' });
     }
-    res.status(500).json({ success: false, message: err.message || 'Server error' });
+    next(err);
   }
 };
 

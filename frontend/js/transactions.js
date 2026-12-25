@@ -20,7 +20,7 @@
     return '₹' + Number(n).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
   }
   function formatDate(d) {
-    return new Date(d).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+    return new Date(d).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' });
   }
 
   function showError(msg) {
@@ -56,10 +56,11 @@
 
   function renderList(transactions) {
     listEl.innerHTML = transactions.map(t => {
-      const isExpense = t.type === 'expense';
+      const isExpense = t.direction === 'out';
+      const isAdjustment = t.type === 'adjustment';
       const amountClass = isExpense ? 'text-red-400' : 'text-green-400';
       const sign = isExpense ? '−' : '+';
-      const title = isExpense ? (t.category + (t.subcategory ? ' · ' + t.subcategory : '')) : (t.senderName ? 'From: ' + t.senderName : 'Income');
+      const title = isAdjustment ? 'Balance adjustment' : isExpense ? ((t.category || 'Uncategorized') + (t.subcategory ? ' · ' + t.subcategory : '')) : (t.senderName ? 'From: ' + t.senderName : 'Income');
       return `<div class="flex items-center justify-between p-4 bg-slate-800/50 border border-slate-700 rounded-xl hover:border-slate-600 transition-all duration-200 group" data-id="${t._id}">
         <div class="flex-1 min-w-0">
           <div class="font-medium text-slate-200">${escapeHtml(title)}</div>
@@ -68,7 +69,7 @@
         </div>
         <div class="flex items-center gap-2">
           <span class="${amountClass} font-semibold">${sign}${formatMoney(t.amount)}</span>
-          <a href="edit-transaction.html?id=${t._id}" class="p-2 rounded-lg text-slate-400 hover:text-blue-400 hover:bg-slate-700 transition" title="Edit">${editIcon}</a>
+          ${isAdjustment ? '' : `<a href="edit-transaction.html?id=${t._id}" class="p-2 rounded-lg text-slate-400 hover:text-blue-400 hover:bg-slate-700 transition" title="Edit">${editIcon}</a>`}
           <button type="button" class="delete-btn p-2 rounded-lg text-slate-400 hover:text-red-400 hover:bg-slate-700 transition" data-id="${t._id}" title="Delete">${trashIcon}</button>
         </div>
       </div>`;

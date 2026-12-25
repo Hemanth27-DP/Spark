@@ -1,126 +1,72 @@
 /**
- * Profile controller - update profile, change password, delete account
+ * Profile controller - update profile, change password, set balances, delete account
  */
 const User = require('../models/User');
-const Transaction = require('../models/Transaction');
+const { presentUser, deleteUser } = require('../services/userService');
+const { getDefaultAccounts, getCashAndBank, setBalance } = require('../services/accountService');
+const { parseRupees, toRupees } = require('../utils/money');
+const { AppError, asyncHandler } = require('../utils/errors');
+
+const getProfile = asyncHandler(async (req, res) => {
+  res.json({ success: true, data: { user: await presentUser(req.user) } });
+});
+
+const updateProfile = asyncHandler(async (req, res) => {
+  const { name, email } = req.body;
+  const user = req.user;
+  if (typeof name === 'string') user.name = name.trim();
+  if (typeof email === 'string' && email.trim()) {
+    const wanted = email.trim().toLowerCase();
+    if (await User.exists({ email: wanted, _id: { $ne: req.userId } })) throw new AppError(400, 'Email already in use');
+    user.email = wanted;
+  }
+  await user.save();
+  res.json({ success: true, data: { user: await presentUser(user) } });
+});
+
+const changePassword = asyncHandler(async (req, res) => {
+  const { currentPassword, newPassword } = req.body;
+  if (typeof currentPassword !== 'string' || typeof newPassword !== 'string' || !currentPassword || !newPassword) {
+    throw new AppError(400, 'Current password and new password are required');
+  }
+  if (newPassword.length < 6) throw new AppError(400, 'New password must be at least 6 characters');
+  const user = await User.findById(req.userId).select('+password');
+  if (!(await user.comparePassword(currentPassword))) throw new AppError(400, 'Current password is incorrect');
+  user.password = newPassword;
+  await user.save();
+  res.json({ success: true, message: 'Password updated successfully' });
+});
+
+const deleteAccount = asyncHandler(async (req, res) => {
+  await deleteUser(req.userId);
+  res.json({ success: true, message: 'Account deleted successfully' });
+});
 
 /**
- * GET /api/profile
- * Get current user profile (auth).
+ * PUT /api/balance - tell Spark the real cash and bank balance. Requires the password.
  */
-const getProfile = async (req, res) => {
-  try {
-    res.json({ success: true, data: { user: req.user } });
-  } catch (err) {
-    res.status(500).json({ success: false, message: err.message || 'Server error' });
+const updateBalance = asyncHandler(async (req, res) => {
+  const { cashAmount, bankAmount, password } = req.body;
+  if (typeof password !== 'string' || !password) {
+    throw new AppError(400, 'Password confirmation is required to update balance');
   }
-};
+  // Check both amounts before changing either
+  const cash = cashAmount == null ? null : parseRupees(cashAmount, 'Cash', { allowZero: true });
+  const bank = bankAmount == null ? null : parseRupees(bankAmount, 'Bank', { allowZero: true });
 
-/**
- * PUT /api/profile
- * Update name, email (auth). Cannot change password here.
- */
-const updateProfile = async (req, res) => {
-  try {
-    const { name, email } = req.body;
-    const user = await User.findById(req.userId);
-    if (!user) return res.status(404).json({ success: false, message: 'User not found' });
+  const user = await User.findById(req.userId).select('+password');
+  if (!(await user.comparePassword(password))) throw new AppError(401, 'Incorrect password. Balance not updated.');
 
-    if (typeof name === 'string') user.name = name.trim();
-    if (typeof email === 'string' && email.trim()) {
-      const existing = await User.findOne({ email: email.trim().toLowerCase(), _id: { $ne: req.userId } });
-      if (existing) return res.status(400).json({ success: false, message: 'Email already in use' });
-      user.email = email.trim().toLowerCase();
-    }
-    await user.save();
-    const out = user.toObject();
-    delete out.password;
-    res.json({ success: true, data: { user: out } });
-  } catch (err) {
-    console.error('Update profile error:', err);
-    res.status(500).json({ success: false, message: err.message || 'Server error' });
-  }
-};
+  const accounts = await getDefaultAccounts(req.userId);
+  if (cash !== null) await setBalance(req.userId, accounts.cash, cash);
+  if (bank !== null) await setBalance(req.userId, accounts.bank, bank);
 
-/**
- * PUT /api/profile/password
- * Change password (auth). Body: currentPassword, newPassword.
- */
-const changePassword = async (req, res) => {
-  try {
-    const { currentPassword, newPassword } = req.body;
-    if (!currentPassword || !newPassword) {
-      return res.status(400).json({ success: false, message: 'Current password and new password are required' });
-    }
-    if (newPassword.length < 6) {
-      return res.status(400).json({ success: false, message: 'New password must be at least 6 characters' });
-    }
-    const user = await User.findById(req.userId).select('+password');
-    if (!user) return res.status(404).json({ success: false, message: 'User not found' });
-    const match = await user.comparePassword(currentPassword);
-    if (!match) {
-      return res.status(400).json({ success: false, message: 'Current password is incorrect' });
-    }
-    user.password = newPassword;
-    await user.save();
-    res.json({ success: true, message: 'Password updated successfully' });
-  } catch (err) {
-    console.error('Change password error:', err);
-    res.status(500).json({ success: false, message: err.message || 'Server error' });
-  }
-};
+  const { cashPaise, bankPaise } = await getCashAndBank(req.userId);
+  res.json({
+    success: true,
+    message: 'Balance updated successfully',
+    data: { cashAmount: toRupees(cashPaise), bankAmount: toRupees(bankPaise) }
+  });
+});
 
-/**
- * DELETE /api/profile
- * Delete account and all user transactions (optional, auth).
- */
-const deleteAccount = async (req, res) => {
-  try {
-    await Transaction.deleteMany({ userId: req.userId });
-    await User.findByIdAndDelete(req.userId);
-    res.json({ success: true, message: 'Account deleted successfully' });
-  } catch (err) {
-    console.error('Delete account error:', err);
-    res.status(500).json({ success: false, message: err.message || 'Server error' });
-  }
-};
-
-/**
- * PUT /api/profile/balance
- * Set cash and bank balance (auth). Requires password confirmation.
- */
-const updateBalance = async (req, res) => {
-  try {
-    const { cashAmount, bankAmount, password } = req.body;
-    if (!password || typeof password !== 'string') {
-      return res.status(400).json({ success: false, message: 'Password confirmation is required to update balance' });
-    }
-    const user = await User.findById(req.userId).select('+password');
-    if (!user) return res.status(404).json({ success: false, message: 'User not found' });
-    const match = await user.comparePassword(password);
-    if (!match) {
-      return res.status(401).json({ success: false, message: 'Incorrect password. Balance not updated.' });
-    }
-    if (typeof cashAmount === 'number' && cashAmount >= 0) user.cashAmount = cashAmount;
-    if (typeof bankAmount === 'number' && bankAmount >= 0) user.bankAmount = bankAmount;
-    await user.save();
-    const out = user.toObject();
-    delete out.password;
-    res.json({
-      success: true,
-      message: 'Balance updated successfully',
-      data: { cashAmount: user.cashAmount, bankAmount: user.bankAmount }
-    });
-  } catch (err) {
-    console.error('Update balance error:', err);
-    res.status(500).json({ success: false, message: err.message || 'Server error' });
-  }
-};
-
-module.exports = {
-  getProfile,
-  updateProfile,
-  changePassword,
-  deleteAccount,
-  updateBalance
-};
+module.exports = { getProfile, updateProfile, changePassword, deleteAccount, updateBalance };

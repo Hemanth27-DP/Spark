@@ -1,6 +1,5 @@
 /**
- * User model - name, email, hashed password, personal balances (cash & bank)
- * Used for JWT authentication; each user sees only their own data.
+ * User: sign-in details. Money lives in Account and Transaction.
  */
 const mongoose = require('mongoose');
 const bcrypt = require('bcryptjs');
@@ -9,22 +8,19 @@ const userSchema = new mongoose.Schema({
   name: { type: String, trim: true, default: '' },
   email: { type: String, required: true, unique: true, trim: true, lowercase: true },
   password: { type: String, required: true, minlength: 6, select: false },
-  cashAmount: { type: Number, default: 0, min: 0 },
-  bankAmount: { type: Number, default: 0, min: 0 }
+  // 1 = this user's money is in the ledger. Missing = created before it and not migrated yet.
+  ledgerVersion: { type: Number, select: false },
+  // Old stored balances. Only the migration reads them; nothing updates them any more.
+  cashAmount: { type: Number, select: false },
+  bankAmount: { type: Number, select: false }
 }, { timestamps: true });
 
 // Hash password before saving
-userSchema.pre('save', async function (next) {
-  if (!this.isModified('password')) return next();
-  try {
-    this.password = await bcrypt.hash(this.password, 10);
-    next();
-  } catch (err) {
-    next(err);
-  }
+userSchema.pre('save', async function () {
+  if (this.isModified('password')) this.password = await bcrypt.hash(this.password, 10);
 });
 
-userSchema.methods.comparePassword = async function (candidatePassword) {
+userSchema.methods.comparePassword = function (candidatePassword) {
   return bcrypt.compare(candidatePassword, this.password);
 };
 

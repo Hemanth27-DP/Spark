@@ -71,13 +71,19 @@
   async function setBalance() {
     const cash = parseFloat(document.getElementById('init-cash').value) || 0;
     const bank = parseFloat(document.getElementById('init-bank').value) || 0;
+    const password = document.getElementById('init-password').value;
     if (cash < 0 || bank < 0) {
       showError('Amounts cannot be negative.');
       return;
     }
+    if (!password) {
+      showError('Enter your password to set the balance.');
+      return;
+    }
     hideError();
     try {
-      await apiPut('/api/balance', { cashAmount: cash, bankAmount: bank });
+      await apiPut('/api/balance', { cashAmount: cash, bankAmount: bank, password });
+      document.getElementById('init-password').value = '';
       balanceSetupEl.classList.add('hidden');
       if (typeof showToast === 'function') showToast('success', 'Balance updated.');
       loadDashboard();
@@ -102,9 +108,9 @@
   }
 
   function openAddModal() {
-    document.getElementById('modal-date').value = new Date().toISOString().slice(0, 10);
+    document.getElementById('modal-date').value = localToday();
     document.getElementById('modal-add-form').reset();
-    document.getElementById('modal-date').value = new Date().toISOString().slice(0, 10);
+    document.getElementById('modal-date').value = localToday();
     toggleModalAddFields();
     document.getElementById('modal-add-form-message').classList.add('hidden');
     openModal('modal-add-transaction');
@@ -151,12 +157,13 @@
       if (!amount || amount <= 0) { showToast('error', 'Enter a valid amount.'); return; }
       if (type === 'expense' && !category) { showToast('error', 'Select a category for expense.'); return; }
       if (type === 'income' && !senderName) { showToast('error', 'Sender name is required for income.'); return; }
-      const body = { amount, type, paymentType, date: date || new Date().toISOString().slice(0, 10), notes: notes || undefined };
+      const body = { amount, type, paymentType, date: date || localToday(), notes };
       if (type === 'expense') { body.category = category || 'Other'; if (subcategory) body.subcategory = subcategory; } else body.senderName = senderName;
       setLoading('modal-btn-submit', true);
       try {
-        await apiPost('/api/transactions', body);
+        const { data } = await apiPost('/api/transactions', body);
         showToast('success', type === 'income' ? 'Income added.' : 'Expense added.');
+        if (data.warning) showToast('info', data.warning);
         closeAddModal();
         loadDashboard();
       } catch (err) {

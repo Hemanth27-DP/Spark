@@ -1,11 +1,7 @@
 /**
- * Expense Tracker - Backend Server
- * Express + MongoDB API with JWT auth, user-scoped transactions (income/expense)
+ * Spark - starts the server once its settings and database are ready
  */
 require('dotenv').config();
-const path = require('path');
-const express = require('express');
-const cors = require('cors');
 const { requireJwtSecret } = require('./config/env');
 
 // Stop here with a readable message rather than run with a guessable login secret
@@ -17,51 +13,33 @@ try {
 }
 
 const connectDB = require('./config/db');
-const authRoutes = require('./routes/authRoutes');
-const profileRoutes = require('./routes/profileRoutes');
-const transactionRoutes = require('./routes/transactionRoutes');
-const dashboardRoutes = require('./routes/dashboardRoutes');
+const app = require('./app');
+const Account = require('./models/Account');
+const Transaction = require('./models/Transaction');
+const { countUnmigratedUsers } = require('./services/migrationService');
 
-const app = express();
 const PORT = process.env.PORT || 5000;
 
-// Second line of defence against injected HTML: block inline event handlers, frames and plugins
-app.use((req, res, next) => {
-  res.setHeader('Content-Security-Policy', "script-src-attr 'none'; frame-src 'none'; object-src 'none'; base-uri 'self'");
-  next();
-});
+async function start() {
+  await connectDB();
 
-// Middleware
-app.use(cors());
-app.use(express.json());
-app.use(express.static(path.join(__dirname, '../frontend')));
+  // Without this check, users from before the ledger would see zero balances
+  const waiting = await countUnmigratedUsers();
+  if (waiting > 0) {
+    throw new Error(
+      `${waiting} user(s) still have their data in the old format.\n` +
+      '1. Back up the database:   mongodump --uri="<your MONGODB_URI>" --out=spark-backup\n' +
+      '2. Preview, changes nothing: npm run migrate\n' +
+      '3. Apply:                    npm run migrate -- --apply'
+    );
+  }
 
-// API Routes (auth is public; rest require JWT)
-app.use('/api', authRoutes);
-app.use('/api', profileRoutes);
-app.use('/api', transactionRoutes);
-app.use('/api', dashboardRoutes);
+  // The unique indexes protect against duplicates, so they must exist before any request
+  await Promise.all([Account.init(), Transaction.init()]);
+  app.listen(PORT, () => console.log(`Server running on http://localhost:${PORT}`));
+}
 
-// Health check
-app.get('/health', (req, res) => {
-  res.json({ status: 'ok', message: 'Expense Tracker API is running' });
-});
-
-// 404 handler
-app.use((req, res) => {
-  res.status(404).json({ success: false, message: 'Not found' });
-});
-
-// Error middleware
-app.use((err, req, res, next) => {
-  console.error(err.stack);
-  res.status(500).json({ success: false, message: err.message || 'Server error' });
-});
-
-connectDB().then(() => {
-  app.listen(PORT, () => {
-    console.log(`Server running on http://localhost:${PORT}`);
-  });
-}).catch(err => {
-  console.error('Failed to start server:', err);
+start().catch((err) => {
+  console.error('Cannot start server: ' + err.message);
+  process.exit(1);
 });

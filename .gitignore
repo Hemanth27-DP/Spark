@@ -2,3 +2,6 @@
 .env
 .env.*
 !.env.example
+
+# Installed libraries: recreate with npm install
+node_modules/

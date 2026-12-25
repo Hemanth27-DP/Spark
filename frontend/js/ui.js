@@ -22,6 +22,13 @@
     });
   }
 
+  // Today's date where the user is. toISOString() would give yesterday before 5:30 AM in India.
+  function localToday() {
+    const now = new Date();
+    const pad = function (n) { return String(n).padStart(2, '0'); };
+    return now.getFullYear() + '-' + pad(now.getMonth() + 1) + '-' + pad(now.getDate());
+  }
+
   function showToast(type, message) {
     const container = ensureToastContainer();
     const toast = document.createElement('div');
@@ -102,6 +109,7 @@
   }
 
   global.escapeHtml = escapeHtml;
+  global.localToday = localToday;
   global.showToast = showToast;
   global.openModal = openModal;
   global.closeModal = closeModal;
