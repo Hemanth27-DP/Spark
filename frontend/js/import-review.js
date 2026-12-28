@@ -74,7 +74,7 @@
       </div>
       <label class="flex items-center gap-2 mt-3 text-sm text-slate-300"><input type="checkbox" name="remember" class="h-4 w-4" ${row.remember ? 'checked' : ''}> Remember this name and category for next time</label>
       <p class="text-xs text-slate-500 mt-3 break-words">Read from the file: ${escapeHtml(row.narration || 'no description')}${row.reference ? ' · Ref ' + escapeHtml(row.reference) : ''}</p>
-      <div class="flex gap-2 mt-3"><button type="submit" class="${YES}">Save changes</button>${button(PLAIN, 'close-edit', 'Cancel')}</div>
+      <div class="flex gap-2 mt-3"><button type="submit" class="${YES}">Use these details</button>${button(PLAIN, 'close-edit', 'Cancel')}</div>
     </form>`;
   }
 

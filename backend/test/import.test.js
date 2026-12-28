@@ -271,3 +271,16 @@ test('an imported transaction on a third account stays there when it is edited',
   assert.equal(res.status, 200);
   assert.deepEqual((await u.accounts()).map((a) => a.balance), [0, 0, -120]);
 });
+
+test('a checked payment is listed only after saving, and then without choosing its year', async () => {
+  const u = await newUser();
+  const { body } = await u.upload({ file: 'Date,Narration,Debit,Credit\n17/11/2024,UPI-MADEUP STORE,250.00,\n' });
+  assert.equal(body.data.rows[0].status, 'ready');
+  assert.equal((await u.list()).length, 0);
+  // What the Transactions page uses to say that something is still waiting
+  const waiting = async () => (await u.call('GET', '/api/imports')).body.data.imports[0].counts.ready;
+  assert.equal(await waiting(), 1);
+  await u.call('POST', `/api/imports/${body.data.import._id}/save`, {});
+  assert.equal(await waiting(), 0);
+  assert.deepEqual((await u.list()).map((tx) => [tx.date, tx.amount]), [['2024-11-17', 250]]);
+});

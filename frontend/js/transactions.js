@@ -32,7 +32,7 @@
   function getQuery() {
     if (linked) return '?' + arrived;
     const month = monthSelect.value;
-    const year = yearSelect.value || new Date().getFullYear();
+    const year = yearSelect.value;
     const params = new URLSearchParams();
     if (month) params.set('month', month);
     if (year) params.set('year', year);
@@ -44,7 +44,10 @@
     let filtered = allTransactions;
     if (type) filtered = allTransactions.filter(t => t.type === type);
     if (filtered.length === 0) {
-      listEl.innerHTML = '<p class="text-slate-500 py-8 text-center">No transactions in this period.</p>';
+      const narrowed = linked || monthSelect.value || yearSelect.value || type;
+      listEl.innerHTML = narrowed
+        ? '<p class="text-slate-400 py-8 text-center">No transactions match these choices. <a href="transactions.html" class="text-blue-400 underline">Show all transactions</a></p>'
+        : '<p class="text-slate-400 py-8 text-center">No transactions yet. <a href="import.html" class="text-blue-400 underline">Import a statement or screenshot</a></p>';
       return;
     }
     renderList(filtered.slice(0, shown));
@@ -168,25 +171,21 @@
     }
   }
 
-  // Accepts ?month=11&year=2025, so other pages can link to a period
-  function fillYearSelect() {
-    const params = new URLSearchParams(window.location.search);
-    const current = new Date().getFullYear();
-    const wanted = Number(params.get('year')) || current;
-    if (params.get('month')) monthSelect.value = params.get('month');
-    for (let y = Math.max(current, wanted); y >= Math.min(current - 10, wanted); y--) {
-      const opt = document.createElement('option');
-      opt.value = y;
-      opt.textContent = y;
-      if (y === wanted) opt.selected = true;
-      yearSelect.appendChild(opt);
-    }
+  /** Imported payments that were checked but not saved are not in this list, so say where they are. */
+  async function showWaiting() {
+    const { data } = await apiGet('/api/imports').catch(() => ({ data: { imports: [] } }));
+    const waiting = data.imports.filter((i) => !i.discarded && i.counts.needs_review + i.counts.ready + i.counts.saving);
+    const count = waiting.reduce((sum, i) => sum + i.counts.needs_review + i.counts.ready + i.counts.saving, 0);
+    const box = document.getElementById('waiting-imports');
+    box.classList.toggle('hidden', !count);
+    if (!count) return;
+    box.innerHTML = `<strong>${count} imported ${count === 1 ? 'transaction is' : 'transactions are'} not saved yet,</strong> so ${count === 1 ? 'it is' : 'they are'} not in this list. Finish: `
+      + waiting.map((i) => `<a href="import.html?id=${i._id}" class="text-blue-300 underline break-words">${escapeHtml(i.fileName)}</a>`).join(', ');
   }
 
   const choosePeriod = () => { linked = false; loadTransactions(); };
-  monthSelect.addEventListener('change', choosePeriod);
-  yearSelect.addEventListener('change', choosePeriod);
+  bindPeriod(monthSelect, yearSelect, choosePeriod);
   if (typeFilter) typeFilter.addEventListener('change', filterAndRender);
-  fillYearSelect();
   loadTransactions();
+  showWaiting();
 })();
