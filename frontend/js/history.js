@@ -3,7 +3,7 @@
  */
 (function () {
   if (!requireAuth()) return;
-  const { COLORS, html, columnCard, barCard } = Charts;
+  const { COLORS, html, columnCard, barCard, INCOME_AND_SPENDING: pair } = Charts;
   const byId = (id) => document.getElementById(id);
   const view = byId('history-view');
   const form = byId('filters');
@@ -129,26 +129,20 @@
     const kept = Object.fromEntries(filterNames.filter((n) => used.get(n)).map((n) => [n, used.get(n)]));
     const chosen = period.from ? { from: period.from, to: period.to } : { preset: 'all' };
     const link = (extra, when = chosen) => 'transactions.html?' + new URLSearchParams({ ...when, ...kept, ...extra });
-    const monthOf = (from) => ({ year: from.slice(0, 4), month: Number(from.slice(5, 7)) });
-    const span = (from, unit) => {
-      const [y, m] = from.split('-').map(Number);
-      return { from, to: unit === 'year' ? `${y}-12-31` : new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10) };
-    };
     const before = (key) => previous && { amount: previous[key], label: previous.label };
 
     if (!data.months.length) {
       view.replaceChildren(html('p', 'text-slate-400 py-8', 'No transactions match. Add one, import a statement, or choose other filters.'));
       return;
     }
-    const pair = [{ key: 'income', label: 'Income', color: COLORS.income }, { key: 'spending', label: 'Spending', color: COLORS.spending }];
-    const monthRows = data.months.map((m) => ({ ...m, short: new Date(m.from + 'T00:00:00Z').toLocaleDateString('en-GB', { month: 'short', timeZone: 'UTC', ...(monthOf(m.from).month === 1 && { year: '2-digit' }) }), href: link({}, span(m.from)) }));
+    const monthRows = Charts.monthRows(data.months, (from, to) => link({}, { from, to }));
     const monthNote = `${data.months[0].label} to ${data.months.at(-1).label}. Select a month to see its transactions.`;
     const cards = [
       columnCard('Income and spending by month', monthNote, { heading: 'Month', series: pair, rows: monthRows }),
       columnCard('Saved each month', 'Income minus spending. Orange months spent more than came in.', { heading: 'Month', series: [{ key: 'saved', label: 'Saved', color: COLORS.income, negative: COLORS.spending }], rows: monthRows })
     ];
     if (data.days.length) cards.push(columnCard('Spending by day', period.label, { heading: 'Day', series: [pair[1]], rows: data.days.map((d) => ({ ...d, label: formatDate(d.date), short: String(Number(d.date.slice(8))), href: link({ report: 'spending' }, { from: d.date, to: d.date }) })) }));
-    if (data.years.length > 1) cards.push(columnCard('Year by year', 'All your years, with the filters above.', { heading: 'Year', series: pair, rows: data.years.map((y) => ({ ...y, short: y.label, href: link({}, span(y.from, 'year')) })) }));
+    if (data.years.length > 1) cards.push(columnCard('Year by year', 'All your years, with the filters above.', { heading: 'Year', series: pair, rows: data.years.map((y) => ({ ...y, short: y.label, href: link({}, { from: y.from, to: `${y.label}-12-31` }) })) }));
 
     const bars = (title, note, list, toRow, color) => list.length && cards.push(barCard(title, note, list.map(toRow), color));
     const count = (g) => `${g.count} ${g.count === 1 ? 'transaction' : 'transactions'}`;

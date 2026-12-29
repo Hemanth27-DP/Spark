@@ -6,8 +6,8 @@
   const SVG = 'http://www.w3.org/2000/svg';
   // Blue and orange stay apart for people who cannot tell red from green
   const COLORS = { income: '#338ced', spending: '#e76624' };
-  const GRID = '#334155';
-  const INK = '#94a3b8';
+  const GRID = '#2a3237';
+  const INK = '#9aa6ad';
 
   function el(name, attributes, children) {
     const node = document.createElementNS(SVG, name);
@@ -149,5 +149,14 @@
     return card(title, note, content);
   }
 
-  global.Charts = { COLORS, html, columnCard, barCard };
+  const INCOME_AND_SPENDING = [{ key: 'income', label: 'Income', color: COLORS.income }, { key: 'spending', label: 'Spending', color: COLORS.spending }];
+
+  /** Months from /api/history as chart rows. linkTo(from, to) gives the address each month opens. */
+  const monthRows = (months, linkTo) => months.map((m) => {
+    const [y, n] = m.from.split('-').map(Number);
+    const short = new Date(m.from + 'T00:00:00Z').toLocaleDateString('en-GB', { month: 'short', timeZone: 'UTC', ...(n === 1 && { year: '2-digit' }) });
+    return { ...m, short, href: linkTo(m.from, new Date(Date.UTC(y, n, 0)).toISOString().slice(0, 10)) };
+  });
+
+  global.Charts = { COLORS, html, card, columnCard, barCard, monthRows, INCOME_AND_SPENDING };
 })(window);

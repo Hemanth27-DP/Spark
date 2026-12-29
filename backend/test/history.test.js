@@ -173,3 +173,14 @@ test('history and questions never include another user', async () => {
   const theirs = await other.call('POST', '/api/ask', { question: 'How much did I pay Swiggy in 2025?' });
   assert.equal(theirs.body.data.understood, false);
 });
+
+test('all time ends at the newest record, so an old statement shows its own months', async () => {
+  const u = await newUser();
+  for (const [kind, amount, date] of [['expense', 250, '2023-04-05'], ['income', 9000, '2023-06-17']]) {
+    const res = await u.call('POST', '/api/transactions', { kind, amount, date, category: kind === 'income' ? 'Salary' : 'Shopping', counterparty: 'Acme', paymentType: 'bank' });
+    assert.equal(res.status, 201, res.body.message);
+  }
+  const { months } = await getHistory(u.id, { from: null, before: null, label: 'All time' }, {}, TODAY);
+  assert.equal(months.length, 3);
+  assert.deepEqual([months[0].spending, months[1].spending, months[2].income], [25000, 0, 900000]); // paise
+});

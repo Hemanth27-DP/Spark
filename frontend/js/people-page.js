@@ -39,7 +39,7 @@
       <ul class="space-y-2">${memory.regular.map((r) => `<li class="${CARD} flex justify-between gap-3">
         <span class="min-w-0"><span class="block text-slate-100 break-words">${escapeHtml(r.name)}</span>
         <span class="block text-xs text-slate-400">${r.every[0].toUpperCase() + r.every.slice(1)} · last ${formatDate(r.lastDate)} · next around ${formatDate(r.nextDate)}</span></span>
-        <span class="whitespace-nowrap font-semibold ${r.direction === 'in' ? 'text-green-400' : 'text-red-400'}">about ${formatMoney(r.usual)}</span></li>`).join('')}</ul></section>`;
+        <span class="whitespace-nowrap font-semibold ${r.direction === 'in' ? 'text-emerald-400' : 'text-slate-100'}">about ${formatMoney(r.usual)}</span></li>`).join('')}</ul></section>`;
   }
 
   function editForm(p) {

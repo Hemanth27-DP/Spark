@@ -3,13 +3,14 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Category Breakdown – Expense Tracker</title>
+  <title>Category Breakdown – Spark</title>
   <script src="https://cdn.tailwindcss.com"></script>
+  <script src="js/theme.js"></script>
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body class="bg-slate-950 text-slate-100 min-h-screen flex">
-  <aside class="w-56 bg-slate-900 border-r border-slate-700 flex flex-col shrink-0">
-    <div class="p-4 border-b border-slate-700"><h1 class="font-bold text-lg text-white">Expense Tracker</h1></div>
+  <aside class="w-60 bg-slate-900 border-r border-slate-700 flex flex-col shrink-0">
+    <div class="p-4 border-b border-slate-700"><h1 class="brand font-bold text-lg text-white">Spark</h1></div>
     <nav class="p-2 flex-1 space-y-1"></nav>
     <div class="p-2 border-t border-slate-700">
       <button id="btn-logout" class="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-slate-400 hover:bg-slate-800 hover:text-white text-sm transition-all duration-200"><svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" /></svg>Logout</button>
@@ -18,7 +19,7 @@
   <main class="flex-1 overflow-auto">
     <div class="max-w-4xl mx-auto p-6">
       <div class="flex flex-wrap items-center justify-between gap-4 mb-6">
-        <h2 class="text-xl font-semibold text-white">Category breakdown</h2>
+        <h2 class="text-2xl font-semibold text-white">Spending by category</h2>
         <div class="flex items-center gap-2">
           <span class="text-slate-400 text-sm">Month:</span>
           <select id="month-select" class="px-3 py-2 bg-slate-800 border border-slate-600 rounded-lg text-sm text-white focus:ring-2 focus:ring-blue-500 focus:border-transparent transition">
@@ -30,7 +31,7 @@
           <select id="year-select" class="px-3 py-2 bg-slate-800 border border-slate-600 rounded-lg text-sm text-white focus:ring-2 focus:ring-blue-500 focus:border-transparent transition"></select>
         </div>
       </div>
-      <p class="text-slate-400 text-sm mb-6">Expenses by category → payment type (Cash/Bank) → subcategory.</p>
+      <p class="text-slate-400 text-sm mb-6">Select a category to see how much was paid from cash and bank, and for what.</p>
       <div id="breakdown-error" class="hidden mb-4 p-3 rounded-lg bg-red-500/20 text-red-400 text-sm"></div>
       <div id="breakdown-container"></div>
     </div>

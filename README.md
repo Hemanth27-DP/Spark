@@ -215,13 +215,13 @@ To use another MongoDB, set `TEST_MONGODB_URI`.
 ## Features
 
 - **Auth:** Sign-up with an emailed code, login, JWT. All expense/transaction data is per user.
-- **Dashboard:** Cash & bank balance, total expenses, total income, monthly filter, category summary.
-- **Transactions:** Add **income** or **expense** (category, subcategory, payment type, date, notes). Full CRUD; list supports month/year filter.
+- **Dashboard:** What you have in every account, then one month at a time: income, spending, saved, a month-by-month graph and where the money went.
+- **Transactions:** Search and filters, totals, and a graph that follows them. Select a month, then a day, to see its payments. Add **income** or **expense** (category, subcategory, payment type, date, notes). Edit or delete any of them.
 - **Import:** PDF (also locked or scanned), .xlsx, .xls, CSV, payment screenshots and pasted text, with review, duplicate warnings and history.
 - **Categories:** 12 spending and 10 income categories with subcategories, plus your own. Names from the first version stay on old records until you move them.
 - **Accounts:** Add more bank accounts and credit cards for imports.
 - **Monthly view:** Select month/year to see that month’s totals and balance.
-- **Category breakdown:** Per category: Cash total, Bank total, and subcategory breakdown under each.
+- **Spending by category:** Each category with its share, cash and bank totals, and subcategories.
 - **Profile:** Update name/email, change password, set cash/bank balance, delete account.
 
 ## API
