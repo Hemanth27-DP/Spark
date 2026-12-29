@@ -23,13 +23,10 @@
   }
 
   function getQuery() {
-    const params = new URLSearchParams(window.location.search);
-    const month = monthSelect && monthSelect.value ? monthSelect.value : params.get('month') || '';
-    const year = yearSelect && yearSelect.value ? yearSelect.value : params.get('year') || new Date().getFullYear();
-    const q = [];
-    if (month) q.push('month=' + month);
-    if (year) q.push('year=' + year);
-    return q.length ? '?' + q.join('&') : '';
+    const q = new URLSearchParams();
+    if (monthSelect.value) q.set('month', monthSelect.value);
+    if (yearSelect.value) q.set('year', yearSelect.value);
+    return '?' + q;
   }
 
   async function fetchBreakdown(category) {
@@ -128,22 +125,6 @@
     }
   }
 
-  function fillYearSelect() {
-    const current = new Date().getFullYear();
-    const params = new URLSearchParams(window.location.search);
-    const urlYear = params.get('year');
-    for (let y = current; y >= current - 10; y--) {
-      const opt = document.createElement('option');
-      opt.value = y;
-      opt.textContent = y;
-      if (urlYear ? String(y) === urlYear : y === current) opt.selected = true;
-      yearSelect.appendChild(opt);
-    }
-    if (params.get('month') && monthSelect) monthSelect.value = params.get('month');
-  }
-
-  if (monthSelect) monthSelect.addEventListener('change', loadBreakdown);
-  if (yearSelect) yearSelect.addEventListener('change', loadBreakdown);
-  fillYearSelect();
+  bindPeriod(monthSelect, yearSelect, loadBreakdown);
   loadBreakdown();
 })();

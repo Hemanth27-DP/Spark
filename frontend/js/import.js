@@ -156,6 +156,7 @@
       ${item.dateQuestion ? dateOrderPanel(item.dateQuestion) : ''}
       <div class="flex flex-wrap gap-2 mb-4" role="tablist">${Object.entries(TABS).filter(([key]) => item.counts[key]).map(([key, label]) =>
         `<button type="button" role="tab" aria-selected="${key === state.tab}" data-action="tab" data-tab="${key}" class="px-3 py-1.5 rounded-full text-sm ${key === state.tab ? 'bg-blue-600 text-white' : 'bg-slate-800 text-slate-300'}">${label} (${item.counts[key]})</button>`).join('')}</div>
+      ${ready && !item.counts.needs_review ? note(`Everything is checked, but ${ready === 1 ? 'this transaction is' : `these ${ready} transactions are`} not in your history yet. Press the green Save button at the bottom.`) : ''}
       ${bulkBar(listed)}
       ${picture()}
       ${state.tab === 'people' ? '<p class="text-sm text-slate-400 mb-3">Optional. Without an answer, spending is saved under Needs Review and you can name it later.</p>' : ''}
@@ -221,6 +222,11 @@
     }).join(', ');
   }
 
+  const seeSaved = (saved) => {
+    const dates = saved.map((r) => r.date).sort();
+    return new URLSearchParams({ from: dates[0], to: dates.at(-1) });
+  };
+
   function savedPanel() {
     const saved = state.rows.filter((r) => r.status === 'saved' && r.date);
     if (!saved.length) return '';
@@ -231,7 +237,8 @@
       b.statement && button(PLAIN, 'balance', `Match the statement: ${formatMoney(b.statement.balance)} on ${formatDate(b.statement.date)}`, { choice: 'statement' })
     ].filter(Boolean) : [];
     return `<div class="mb-4 p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/30">
-      <p class="text-emerald-100">${saved.length} saved under their own dates: ${months(saved)}</p>
+      <p class="text-emerald-100">${saved.length} saved under ${saved.length === 1 ? 'its own date' : 'their own dates'}: ${months(saved)}</p>
+      <p class="mt-3"><a href="transactions.html?${seeSaved(saved)}" class="${YES} inline-block">See ${saved.length === 1 ? 'it' : 'them'} in Transactions</a></p>
       ${choices.length ? `<p class="text-sm text-slate-200 mt-3 mb-2">${account} now shows <strong>${formatMoney(b.now)}</strong>. If that is wrong, choose the right balance:</p><div class="flex flex-wrap gap-2">${choices.join('')}</div>` : ''}</div>`;
   }
 
@@ -251,7 +258,7 @@
       box.querySelector('input, select, button')?.focus();
     });
   }
-  const dialogButtons = (yes) => `<div class="flex justify-end gap-2 mt-5"><button type="button" data-close class="${PLAIN}">Cancel</button><button type="submit" class="${YES}">${yes}</button></div>`;
+  const dialogButtons = (yes, no = 'Cancel') => `<div class="flex justify-end gap-2 mt-5"><button type="button" data-close class="${PLAIN}">${no}</button><button type="submit" class="${YES}">${yes}</button></div>`;
 
   function confirmSave(rows) {
     const sum = (side) => rows.filter((r) => r.side === side && !['transfer', 'credit_card_payment'].includes(r.kind)).reduce((t, r) => t + Math.round(r.amount * 100), 0) / 100;
@@ -261,7 +268,8 @@
     return dialog(`<form><h3 class="text-lg font-semibold mb-3">Save ${rows.length} ${rows.length === 1 ? 'transaction' : 'transactions'}?</h3><dl class="text-sm">
       ${line('Dates', formatDate(dates[0]) + (dates.at(-1) !== dates[0] ? ' to ' + formatDate(dates.at(-1)) : ''))}
       ${line('Money in', formatMoney(sum('in')))}${line('Money out', formatMoney(sum('out')))}
-      ${unnamed ? line('Without a category', `${unnamed}, shown as Needs Review`) : ''}</dl>${dialogButtons('Save')}</form>`);
+      ${unnamed ? line('Without a category', `${unnamed}, shown as Needs Review`) : ''}</dl>
+      <p class="text-sm text-slate-300 mt-3">They appear in Transactions and in your reports only after you save.</p>${dialogButtons('Save', unnamed ? 'Add categories first' : 'Not yet')}</form>`);
   }
 
   async function addAccount() {
@@ -277,10 +285,20 @@
 
   // ---------- Clicks ----------
 
-  const send = async (rowIds, body) => apply((await apiPut(`/api/imports/${state.import._id}/rows`, { rowIds, ...body })).data);
+  async function send(rowIds, body) {
+    const { needs_review: waited, people: unnamed } = state.import.counts;
+    apply((await apiPut(`/api/imports/${state.import._id}/rows`, { rowIds, ...body })).data);
+    // Answering a question does not save. After the last answer or name, ask right away, so nobody leaves thinking it did
+    const { needs_review: left, people: stillUnnamed, ready } = state.import.counts;
+    if (!left && ready && (waited || (unnamed && !stillUnnamed))) await save(state.rows.filter((r) => r.status === 'ready'));
+  }
 
   async function save(rows) {
-    if (!(await confirmSave(rows))) return;
+    if (!(await confirmSave(rows))) {
+      // Most often the person wants to add names and categories first
+      if (state.import.counts.people) { state.tab = 'people'; draw(); }
+      return;
+    }
     const { data } = await apiPost(`/api/imports/${state.import._id}/save`, { rowIds: rows.map((r) => r._id) });
     apply(data);
     if (data.saved) showToast('success', `${data.saved} saved`);

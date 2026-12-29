@@ -123,6 +123,23 @@
     form.querySelectorAll('.border-red-500').forEach(el => el.classList.remove('border-red-500'));
   }
 
+  /**
+   * Fills a year list and starts with every year, because imported payments keep their own, often older, date.
+   * Follows ?month=11&year=2025 in the address. A month needs a year, so choosing only a month means this year.
+   */
+  function bindPeriod(monthSelect, yearSelect, onChange) {
+    const params = new URLSearchParams(window.location.search);
+    const current = new Date().getFullYear();
+    const wanted = Number(params.get('year')) || current;
+    yearSelect.add(new Option('All years', ''));
+    for (let y = Math.max(current, wanted); y >= Math.min(current - 10, wanted); y--) yearSelect.add(new Option(y, y));
+    yearSelect.value = params.get('year') || '';
+    if (yearSelect.value) monthSelect.value = params.get('month') || '';
+    monthSelect.addEventListener('change', () => { if (monthSelect.value && !yearSelect.value) yearSelect.value = current; onChange(); });
+    yearSelect.addEventListener('change', () => { if (!yearSelect.value) monthSelect.value = ''; onChange(); });
+  }
+
+  global.bindPeriod = bindPeriod;
   global.escapeHtml = escapeHtml;
   global.localToday = localToday;
   global.formatMoney = formatMoney;

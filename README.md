@@ -46,7 +46,7 @@ Upload a PDF, Excel or CSV statement, a payment screenshot, or a scanned stateme
 3. **Ask.** Spark asks about anything unclear: a missing amount, 05/11 that could be November or May, a possible duplicate, ATM cash, refunds, card bills. It never fills a gap itself.
 4. **Name.** "Who and what" groups payments to the same UPI ID or exact name, so one answer covers all of them. Without an answer, spending is saved under Needs Review.
    Tick "Remember this for next time" and Spark suggests the same name and category on the next import.
-5. **Approve.** Nothing counts until you save it. Each transaction keeps the date it happened; the upload date is stored separately.
+5. **Save.** After the last answer Spark asks to save. Nothing counts until you do, and the Transactions page reminds you of anything still waiting. Each transaction keeps the date it happened; the upload date is stored separately.
 
 **Memory** (the People & Rules page) holds only what you confirmed and asked to be remembered, and only for you. A person is recognised by UPI ID. The same name with a new UPI ID is always asked about, never joined automatically. Suggestions carry a "Remembered" label and still need saving. The bank's own words stay visible next to them. You can correct, join or forget people, and forgetting one does not touch your transactions. Regular payments are worked out from saved records each time, not stored.
 
