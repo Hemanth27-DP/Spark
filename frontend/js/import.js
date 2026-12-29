@@ -34,6 +34,16 @@
     busy = false;
   }
 
+  /** 1 Upload, 2 Check, 3 Save: shows how much is left to do. */
+  function steps(now) {
+    return `<ol class="flex items-center gap-2 mb-6 text-sm">${['Upload', 'Check', 'Save'].map((name, i) => {
+      const n = i + 1;
+      const look = n < now ? 'bg-emerald-600 text-white' : n === now ? 'bg-blue-600 text-white' : 'bg-slate-800 text-slate-400';
+      return `<li class="flex items-center gap-2 ${n > 1 ? 'flex-1' : ''}" ${n === now ? 'aria-current="step"' : ''}>${n > 1 ? '<span class="h-px flex-1 bg-slate-700"></span>' : ''}
+        <span class="grid place-items-center w-6 h-6 rounded-full text-xs font-semibold ${look}">${n < now ? '✓' : n}</span><span class="${n === now ? 'text-white font-medium' : 'text-slate-400'}">${name}</span></li>`;
+    }).join('')}</ol>`;
+  }
+
   // ---------- Step 1: upload ----------
 
   async function showUpload() {
@@ -42,7 +52,7 @@
     const [accounts, imports] = await Promise.all([apiGet('/api/accounts'), apiGet('/api/imports'), Categories.load()]);
     state.accounts = accounts.data.accounts;
     const bank = state.accounts.find((a) => a.type !== 'cash');
-    view.innerHTML = `
+    view.innerHTML = `${steps(1)}
       <form id="upload-form" class="p-5 bg-slate-800/50 border border-slate-700 rounded-xl space-y-4">
         <label id="drop" class="block p-6 border-2 border-dashed border-slate-600 rounded-xl text-center cursor-pointer hover:border-blue-500 focus-within:border-blue-500">
           <span class="block font-medium text-white" id="file-name">Choose a file or drop it here</span>
@@ -145,7 +155,7 @@
     const { import: item, rows } = state;
     const listed = rows.filter((r) => r.status === state.tab);
     const ready = item.counts.ready;
-    view.innerHTML = `
+    view.innerHTML = `${steps(item.counts.needs_review || item.dateQuestion ? 2 : ready ? 3 : 4)}
       <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
         <div class="min-w-0"><h3 class="font-medium text-white break-words">${escapeHtml(item.fileName)}</h3>
           <p class="text-sm text-slate-400">${item.detected} ${item.detected === 1 ? 'transaction' : 'transactions'} found · ${escapeHtml(item.accountName)}</p></div>
@@ -163,7 +173,7 @@
       <div class="space-y-3">${state.tab === 'people' ? groupByPerson(openRows()).slice(0, state.shown).map(groupCard).join('') : listed.slice(0, state.shown).map((r) => rowCard(r, state)).join('')}</div>
       ${listed.length > state.shown ? `<div class="mt-3 text-center">${button(PLAIN, 'more', `Show more (${listed.length - state.shown} left)`)}</div>` : ''}
       ${notUnderstood(item)}
-      ${ready ? `<div class="sticky bottom-0 mt-4 py-3 bg-slate-950 border-t border-slate-700">
+      ${ready ? `<div class="above-menu sticky bottom-0 mt-4 py-3 bg-slate-950 border-t border-slate-700">
         <button type="button" data-action="save-all" class="w-full py-3 bg-emerald-600 hover:bg-emerald-500 text-white font-semibold rounded-lg">Save ${ready} ready ${ready === 1 ? 'transaction' : 'transactions'}</button></div>` : ''}
       ${item.counts.needs_review + ready ? `<div class="mt-4 text-center">${button('text-sm text-slate-400 hover:text-red-300 underline', 'discard', 'Throw away what is not saved')}</div>` : ''}`;
     if (state.editing) loadOriginals();

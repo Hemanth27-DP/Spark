@@ -103,7 +103,8 @@ function eachMonth(from, before) {
 function monthsToShow(records, period, today) {
   const oldest = records.at(-1)?.transactionDate;
   if (!oldest) return [];
-  const end = period.before && period.before <= today ? period.before : addDays(today, 1);
+  // All time ends with the newest record: otherwise an old statement would show 24 empty months
+  const end = !period.from ? addDays(records[0].transactionDate, 1) : period.before <= today ? period.before : addDays(today, 1);
   const months = eachMonth(period.from && period.from > oldest ? period.from : oldest, end);
   if (period.from === null || months.length > 24) return months.slice(-24);
   if (months.length >= 3) return months;

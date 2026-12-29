@@ -87,7 +87,7 @@
 
   function rowCard(row, state) {
     const open = row.status === 'needs_review' || row.status === 'ready';
-    const color = MOVES.includes(row.kind) ? 'text-slate-200' : row.side === 'in' ? 'text-green-400' : row.side === 'out' ? 'text-red-400' : 'text-slate-200';
+    const color = MOVES.includes(row.kind) ? 'text-slate-200' : row.side === 'in' ? 'text-emerald-400' : 'text-slate-100';
     const sign = MOVES.includes(row.kind) ? '' : row.side === 'in' ? '+' : row.side === 'out' ? '−' : '';
     const [look, short, why] = CONFIDENCE[row.confidence];
     const name = row.counterparty || row.upiId || 'Unknown person or shop';

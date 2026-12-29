@@ -1,5 +1,5 @@
 /**
- * Transactions list with month/year filter, type filter, edit, delete, confirmation modal
+ * Transactions: a graph and the list below it, both for the same period and filters
  */
 (function () {
   const listEl = document.getElementById('transactions-list');
@@ -7,6 +7,9 @@
   const monthSelect = document.getElementById('month-select');
   const yearSelect = document.getElementById('year-select');
   const typeFilter = document.getElementById('type-filter');
+  const searchBox = document.getElementById('search');
+  const graphEl = document.getElementById('graph');
+  const { html, columnCard, monthRows, INCOME_AND_SPENDING } = Charts;
   let allTransactions = [];
   let shown = 200;
   // Filters that arrive in the address from History. Choosing a month or year clears them.
@@ -30,31 +33,58 @@
   }
 
   function getQuery() {
-    if (linked) return '?' + arrived;
-    const month = monthSelect.value;
-    const year = yearSelect.value;
-    const params = new URLSearchParams();
-    if (month) params.set('month', month);
-    if (year) params.set('year', year);
-    return params.toString() ? '?' + params.toString() : '';
+    const params = linked ? new URLSearchParams(arrived) : new URLSearchParams();
+    if (!linked && monthSelect.value) params.set('month', monthSelect.value);
+    if (!linked && yearSelect.value) params.set('year', yearSelect.value);
+    if (typeFilter.value) params.set('report', typeFilter.value);
+    return '?' + params;
   }
 
+  const found = () => {
+    const words = searchBox.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    if (!words.length) return allTransactions;
+    return allTransactions.filter((t) => {
+      const text = [t.counterparty, t.category, t.subcategory, t.notes, t.accountName, t.toAccountName, t.originalNarration, t.reference, t.amount, formatDate(t.date)].join(' ').toLowerCase();
+      return words.every((word) => text.includes(word));
+    });
+  };
+
   function filterAndRender() {
-    const type = typeFilter ? typeFilter.value : '';
-    let filtered = allTransactions;
-    if (type) filtered = allTransactions.filter(t => t.type === type);
-    if (filtered.length === 0) {
-      const narrowed = linked || monthSelect.value || yearSelect.value || type;
-      listEl.innerHTML = narrowed
-        ? '<p class="text-slate-400 py-8 text-center">No transactions match these choices. <a href="transactions.html" class="text-blue-400 underline">Show all transactions</a></p>'
-        : '<p class="text-slate-400 py-8 text-center">No transactions yet. <a href="import.html" class="text-blue-400 underline">Import a statement or screenshot</a></p>';
+    const list = found();
+    graphEl.classList.toggle('hidden', Boolean(searchBox.value.trim())); // the graph cannot follow a search, so it steps aside
+    if (list.length === 0) {
+      const narrowed = linked || monthSelect.value || yearSelect.value || typeFilter.value || searchBox.value;
+      listEl.innerHTML = `<div class="p-8 text-center bg-slate-900 border border-slate-700 rounded-xl text-slate-300">${narrowed
+        ? 'No transactions match these choices. <a href="transactions.html" class="text-blue-400 underline">Show all transactions</a>'
+        : 'No transactions yet. <a href="import.html" class="text-blue-400 underline">Import a statement or screenshot</a>'}</div>`;
       return;
     }
-    renderList(filtered.slice(0, shown));
-    if (filtered.length > shown) {
-      listEl.insertAdjacentHTML('beforeend', `<button type="button" id="show-more" class="w-full py-2 bg-slate-800 hover:bg-slate-700 rounded-lg text-sm">Show more (${filtered.length - shown} left)</button>`);
+    listEl.innerHTML = `<p class="mb-3 text-sm text-slate-400">${list.length} ${list.length === 1 ? 'transaction' : 'transactions'}. Select one to edit it.</p>${transactionList(list.slice(0, shown), { canDelete: true })}`;
+    if (list.length > shown) {
+      listEl.insertAdjacentHTML('beforeend', `<button type="button" id="show-more" class="w-full py-2.5 bg-slate-800 hover:bg-slate-700 rounded-lg text-sm">Show more (${list.length - shown} left)</button>`);
       document.getElementById('show-more').addEventListener('click', () => { shown += 200; filterAndRender(); });
     }
+  }
+
+  /** Inside one month the graph shows its days, otherwise it shows months. Selecting a column opens its transactions. */
+  function drawGraph(data) {
+    const { totals, days, months, period } = data;
+    if (!totals.count || !(totals.income || totals.spending)) { graphEl.replaceChildren(); return; }
+    const kept = Object.fromEntries(new URLSearchParams(getQuery()));
+    for (const key of ['month', 'year', 'preset', 'from', 'to']) delete kept[key];
+    const open = (from, to) => 'transactions.html?' + new URLSearchParams({ ...kept, from, to });
+    const only = typeFilter.value || arrived.get('report');
+    const series = INCOME_AND_SPENDING.filter((s) => !only || s.key === only);
+    if (!series.length) { graphEl.replaceChildren(); return; }
+
+    const figures = html('div', 'grid grid-cols-3 gap-3 mb-4', (only ? series.map((s) => [s.label, totals[s.key]]) : [['Income', totals.income], ['Spending', totals.spending], ['Saved', totals.saved]])
+      .map(([label, amount]) => html('div', 'min-w-0', [html('p', 'text-xs sm:text-sm text-slate-400', label), html('p', 'text-base sm:text-xl font-semibold text-white tabular-nums break-words', formatMoney(amount))])));
+    const byDay = days.length && totals.spending && only !== 'income';
+    const card = byDay
+      ? columnCard('Spending by day', `${period.label}. Select a day to see its transactions.`, { heading: 'Day', series: [INCOME_AND_SPENDING[1]],
+        rows: days.map((d) => ({ ...d, label: formatDate(d.date), short: String(Number(d.date.slice(8))), href: open(d.date, d.date) })) })
+      : columnCard(series.length > 1 ? 'Income and spending by month' : `${series[0].label} by month`, `${months[0].label} to ${months.at(-1).label}. Select a month to see its transactions.`, { heading: 'Month', series, rows: monthRows(months, open) });
+    graphEl.replaceChildren(figures, card);
   }
 
   const METHOD_NAMES = { cash: 'cash', upi: 'UPI', debit_card: 'debit card', credit_card: 'credit card', bank_transfer: 'bank transfer', other: 'other methods', unknown: 'method not known' };
@@ -69,44 +99,10 @@
     box.innerHTML = `Showing: <strong>${escapeHtml(what)}</strong> · ${data.transactions.length} found <a href="transactions.html" class="ml-2 text-blue-400 underline">Clear</a>`;
   }
 
-  const editIcon = '<svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" /></svg>';
-  const trashIcon = '<svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>';
-
-  function renderList(transactions) {
-    listEl.innerHTML = transactions.map(t => {
-      const isExpense = t.direction === 'out';
-      const isAdjustment = t.type === 'adjustment';
-      const isMove = t.direction === 'move';
-      const amountClass = isMove ? 'text-slate-300' : isExpense ? 'text-red-400' : 'text-green-400';
-      const sign = isMove ? '' : isExpense ? '−' : '+';
-      const category = (t.category || 'Needs Review') + (t.subcategory ? ' · ' + t.subcategory : '');
-      const title = isMove ? t.accountName + ' → ' + t.toAccountName
-        : t.type === 'expense' ? category
-        : t.type === 'income' ? (t.senderName ? 'From: ' + t.senderName : 'Income') + (t.category ? ' · ' + t.category : '')
-        : KIND_LABELS[t.type];
-      const details = [formatDate(t.date), t.accountName, t.type !== 'income' && t.counterparty, isMove && KIND_LABELS[t.type], t.source === 'import' && 'imported'].filter(Boolean).join(' · ');
-      return `<div class="flex items-center justify-between p-4 bg-slate-800/50 border border-slate-700 rounded-xl hover:border-slate-600 transition-all duration-200 group" data-id="${t._id}">
-        <div class="flex-1 min-w-0">
-          <div class="font-medium text-slate-200">${escapeHtml(title)}</div>
-          <div class="text-sm text-slate-400">${escapeHtml(details)}</div>
-          ${t.notes ? `<div class="text-xs text-slate-500 mt-1 truncate">${escapeHtml(t.notes)}</div>` : ''}
-        </div>
-        <div class="flex items-center gap-2">
-          <span class="${amountClass} font-semibold">${sign}${formatMoney(t.amount)}</span>
-          ${isAdjustment ? '' : `<a href="edit-transaction.html?id=${t._id}" class="p-2 rounded-lg text-slate-400 hover:text-blue-400 hover:bg-slate-700 transition" title="Edit">${editIcon}</a>`}
-          <button type="button" class="delete-btn p-2 rounded-lg text-slate-400 hover:text-red-400 hover:bg-slate-700 transition" data-id="${t._id}" title="Delete">${trashIcon}</button>
-        </div>
-      </div>`;
-    }).join('');
-
-    listEl.querySelectorAll('.delete-btn').forEach(btn => {
-      btn.addEventListener('click', function (e) {
-        e.preventDefault();
-        const id = this.getAttribute('data-id');
-        openDeleteModal(id);
-      });
-    });
-  }
+  listEl.addEventListener('click', (e) => {
+    const button = e.target.closest('[data-delete]');
+    if (button) openDeleteModal(button.dataset.delete);
+  });
 
   function openDeleteModal(id) {
     const modal = document.getElementById('modal-delete-confirm');
@@ -154,15 +150,15 @@
 
   async function loadTransactions() {
     hideError();
-    if (typeof cardSkeleton === 'function') {
-      listEl.innerHTML = Array(3).fill('<div class="flex items-center gap-4 p-4 bg-slate-800/50 border border-slate-700 rounded-xl animate-pulse"><div class="h-4 bg-slate-700 rounded flex-1"></div><div class="h-4 bg-slate-600 rounded w-16"></div></div>').join('');
-    } else {
-      listEl.innerHTML = '<p class="text-slate-500">Loading…</p>';
-    }
+    listEl.innerHTML = listSkeleton(4);
+    const query = getQuery();
     try {
-      const { data } = await apiGet('/api/transactions' + getQuery());
+      // The server adds up the graph, by the same rules as Dashboard and History
+      const [{ data }, history] = await Promise.all([apiGet('/api/transactions' + query), apiGet('/api/history' + query)]);
+      if (query !== getQuery()) return; // another choice was made in the meantime
       allTransactions = data.transactions || [];
       shown = 200;
+      drawGraph(history.data);
       describeFilter(data);
       filterAndRender();
     } catch (err) {
@@ -171,21 +167,10 @@
     }
   }
 
-  /** Imported payments that were checked but not saved are not in this list, so say where they are. */
-  async function showWaiting() {
-    const { data } = await apiGet('/api/imports').catch(() => ({ data: { imports: [] } }));
-    const waiting = data.imports.filter((i) => !i.discarded && i.counts.needs_review + i.counts.ready + i.counts.saving);
-    const count = waiting.reduce((sum, i) => sum + i.counts.needs_review + i.counts.ready + i.counts.saving, 0);
-    const box = document.getElementById('waiting-imports');
-    box.classList.toggle('hidden', !count);
-    if (!count) return;
-    box.innerHTML = `<strong>${count} imported ${count === 1 ? 'transaction is' : 'transactions are'} not saved yet,</strong> so ${count === 1 ? 'it is' : 'they are'} not in this list. Finish: `
-      + waiting.map((i) => `<a href="import.html?id=${i._id}" class="text-blue-300 underline break-words">${escapeHtml(i.fileName)}</a>`).join(', ');
-  }
-
   const choosePeriod = () => { linked = false; loadTransactions(); };
   bindPeriod(monthSelect, yearSelect, choosePeriod);
-  if (typeFilter) typeFilter.addEventListener('change', filterAndRender);
+  typeFilter.addEventListener('change', loadTransactions);
+  searchBox.addEventListener('input', () => { shown = 200; filterAndRender(); });
   loadTransactions();
-  showWaiting();
+  showWaitingImports(document.getElementById('waiting-imports'));
 })();

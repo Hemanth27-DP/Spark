@@ -36,11 +36,11 @@
 
   const chevronIcon = '<svg class="chevron h-5 w-5 text-slate-400 transition-transform duration-200" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" /></svg>';
 
-  function renderCategoryBlock(cat, data) {
+  function renderCategoryBlock(cat, data, share) {
     const total = data.total || 0;
     const byPayment = data.byPaymentType || { cash: { total: 0, subcategories: [] }, bank: { total: 0, subcategories: [] } };
     const div = document.createElement('div');
-    div.className = 'mb-6 breakdown-category-block';
+    div.className = 'mb-4 breakdown-category-block';
     let inner = `
       <div class="breakdown-header flex items-center justify-between gap-3 p-4 bg-slate-800/50 border border-slate-700 rounded-xl cursor-pointer hover:border-blue-500/50 hover:bg-slate-800/70 transition-all duration-200 group" data-category="${escapeHtml(cat)}" role="button" tabindex="0">
         <span class="font-medium text-slate-200 group-hover:text-white transition-colors">${escapeHtml(cat)}</span>
@@ -49,6 +49,7 @@
           <span class="chevron-wrapper">${chevronIcon}</span>
         </div>
       </div>
+      ${share ? `<div class="h-1.5 mt-1.5 rounded bg-slate-800" role="img" aria-label="${Math.round(share * 100)}% of spending"><div class="h-full rounded" style="width:${share * 100}%;background:#e76624"></div></div>` : ''}
       <div class="breakdown-details mt-2 pl-4 border-l-2 border-slate-700 space-y-4 collapsed">
     `;
     ['cash', 'bank'].forEach(pt => {
@@ -77,8 +78,7 @@
       const isCollapsed = detailsEl.classList.toggle('collapsed');
       header.classList.toggle('collapsed', isCollapsed);
     });
-    const hasContent = detailsEl.querySelector('ul');
-    if (hasContent) {
+    if (!share && detailsEl.querySelector('ul')) { // one category was asked for, so show its details
       detailsEl.classList.remove('collapsed');
       header.classList.remove('collapsed');
     } else {
@@ -112,8 +112,9 @@
       const categories = Object.keys(summary).sort((a, b) => summary[b] - summary[a]);
       const allData = await Promise.all(categories.map(cat => fetchBreakdown(cat).then(d => ({ cat, data: d }))));
       container.innerHTML = '';
+      const all = allData.reduce((sum, { data }) => sum + Math.max(0, data.total), 0);
       allData.forEach(({ cat, data }) => {
-        if (data.total > 0) container.appendChild(renderCategoryBlock(cat, data));
+        if (data.total > 0) container.appendChild(renderCategoryBlock(cat, data, data.total / all));
       });
       if (container.children.length === 0) {
         container.innerHTML = '<p class="text-slate-500">No expenses yet. Add transactions from the dashboard.</p>';
